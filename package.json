@@ -1,0 +1,30 @@
+{
+  "name": "opencode-auto-approve",
+  "version": "0.0.0",
+  "description": "Sandbox and auto-approval plugin for OpenCode",
+  "keywords": [
+    "ai",
+    "opencode",
+    "plugin",
+    "sandbox"
+  ],
+  "homepage": "https://github.com/Robot-Inventor/opencode-auto-approve#readme",
+  "bugs": {
+    "url": "https://github.com/Robot-Inventor/opencode-auto-approve/issues"
+  },
+  "license": "MIT",
+  "author": "Robot-Inventor",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Robot-Inventor/opencode-auto-approve.git"
+  },
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "format": "oxfmt --write .",
+    "format:check": "oxfmt --check ."
+  },
+  "devDependencies": {
+    "oxfmt": "^0.83.0"
+  }
+}
