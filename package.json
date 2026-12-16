@@ -34,8 +34,8 @@
     "provenance": true
   },
   "scripts": {
-    "build": "tsrs -p tsconfig.build.json",
-    "lint": "knip && oxlint --type-check src",
+    "build": "tsdown",
+    "lint": "knip && oxlint --type-check tsdown.config.ts src",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
     "test": "vitest",
@@ -43,10 +43,10 @@
     "ci:publish": "changeset publish"
   },
   "dependencies": {
-    "@microsoft/mxc-sdk": "^1.2.0",
-    "arktype": "^3.0.6"
+    "@microsoft/mxc-sdk": "^1.2.0"
   },
   "devDependencies": {
+    "@ark/aot": "^3.0.6",
     "@changesets/changelog-github": "^2.0.1",
     "@changesets/cli": "^3.2.0",
     "@opencode/plugin": "^2.5.1",
@@ -54,10 +54,11 @@
     "@robot-inventor/tsconfig-base": "^7.2.0",
     "@types/bun": "^1.4.5",
     "@types/node": "^24.12.2",
+    "arktype": "^3.0.6",
     "knip": "^6.56.0",
     "oxfmt": "^0.83.0",
     "oxlint": "^1.97.0",
-    "tsrs": "^7.1.0-rc.4",
+    "tsdown": "^0.23.10",
     "vitest": "^5.1.2"
   }
 }
