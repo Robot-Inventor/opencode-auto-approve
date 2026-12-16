@@ -20,11 +20,18 @@
   },
   "type": "module",
   "main": "index.js",
+  "publishConfig": {
+    "provenance": true
+  },
   "scripts": {
     "format": "oxfmt --write .",
-    "format:check": "oxfmt --check ."
+    "format:check": "oxfmt --check .",
+    "ci:version": "changeset version",
+    "ci:publish": "changeset publish"
   },
   "devDependencies": {
+    "@changesets/changelog-github": "^2.0.1",
+    "@changesets/cli": "^3.2.0",
     "oxfmt": "^0.83.0"
   }
 }
