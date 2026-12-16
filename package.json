@@ -19,7 +19,8 @@
     "url": "git+https://github.com/Robot-Inventor/opencode-auto-approve.git"
   },
   "files": [
-    "dist"
+    "dist",
+    "config.schema.json"
   ],
   "type": "module",
   "main": "./dist/index.js",
@@ -34,8 +35,9 @@
     "provenance": true
   },
   "scripts": {
-    "build": "tsdown",
-    "lint": "knip && oxlint --type-check tsdown.config.ts src",
+    "build": "bun run schema && tsdown",
+    "schema": "bun run scripts/generate-schema.ts && bun run format",
+    "lint": "knip && oxlint --type-check tsdown.config.ts src scripts",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
     "test": "vitest",
@@ -43,7 +45,8 @@
     "ci:publish": "bun run build && changeset publish"
   },
   "dependencies": {
-    "@microsoft/mxc-sdk": "^1.2.0"
+    "@microsoft/mxc-sdk": "^1.2.0",
+    "jsonc-parser": "^3.3.1"
   },
   "devDependencies": {
     "@ark/aot": "^3.0.6",

@@ -1,27 +1,96 @@
-import { describe, expect, test } from "vitest";
-import { parseSandboxOptions } from "./options.js";
+import { afterEach, describe, expect, test } from "vitest";
+import { loadSandboxOptions, resolveSandboxConfigDirectory, sandboxOptionsSchema } from "./options.js";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
-describe("parseSandboxOptions", () => {
-    test("uses restrictive defaults when sandbox options are omitted", () => {
-        expect(parseSandboxOptions({})).toEqual({
-            network: "deny",
-            onUnpermittedPath: "deny",
-            readonlyPaths: [],
-            readwritePaths: []
-        });
+const DEFAULT_OPTIONS = {
+    network: "deny",
+    onUnpermittedPath: "deny",
+    readonlyPaths: [],
+    readwritePaths: []
+} as const;
+
+const directories: string[] = [];
+
+const createConfigDirectory = (): string => {
+    const directory = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "sandbox-options-test-")));
+
+    directories.push(directory);
+
+    return directory;
+};
+
+const withXdgConfigHome = <T>(value: string | null, body: () => T): T => {
+    const original = process.env["XDG_CONFIG_HOME"];
+
+    try {
+        if (value === null) {
+            delete process.env["XDG_CONFIG_HOME"];
+        } else {
+            process.env["XDG_CONFIG_HOME"] = value;
+        }
+
+        return body();
+    } finally {
+        if (typeof original === "undefined") {
+            delete process.env["XDG_CONFIG_HOME"];
+        } else {
+            process.env["XDG_CONFIG_HOME"] = original;
+        }
+    }
+};
+
+afterEach(() => {
+    while (directories.length) {
+        const directory = directories.pop();
+
+        if (typeof directory !== "undefined") {
+            fs.rmSync(directory, { force: true, recursive: true });
+        }
+    }
+});
+
+describe("resolveSandboxConfigDirectory", () => {
+    test("uses XDG_CONFIG_HOME when configured", () => {
+        const xdgConfigHome = path.join(os.tmpdir(), "xdg-config-home");
+
+        expect(withXdgConfigHome(xdgConfigHome, resolveSandboxConfigDirectory)).toBe(
+            path.join(xdgConfigHome, "opencode-auto-approve")
+        );
     });
 
-    test("reads network and additional paths", () => {
-        expect(
-            parseSandboxOptions({
-                sandbox: {
-                    network: "allow",
-                    onUnpermittedPath: "ask",
-                    readonlyPaths: ["readonly"],
-                    readwritePaths: ["write"]
-                }
-            })
-        ).toEqual({
+    test("falls back to ~/.config when XDG_CONFIG_HOME is unset or empty", () => {
+        const expected = path.join(os.homedir(), ".config", "opencode-auto-approve");
+
+        expect(withXdgConfigHome(null, resolveSandboxConfigDirectory)).toBe(expected);
+        expect(withXdgConfigHome("", resolveSandboxConfigDirectory)).toBe(expected);
+    });
+});
+
+describe("loadSandboxOptions", () => {
+    test("uses defaults when the config directory or files do not exist", () => {
+        const directory = createConfigDirectory();
+
+        expect(loadSandboxOptions(directory)).toEqual(DEFAULT_OPTIONS);
+        expect(loadSandboxOptions(path.join(directory, "missing"))).toEqual(DEFAULT_OPTIONS);
+    });
+
+    test("reads sandbox options from config.json", () => {
+        const directory = createConfigDirectory();
+
+        fs.writeFileSync(
+            path.join(directory, "config.json"),
+            JSON.stringify({
+                network: "allow",
+                onUnpermittedPath: "ask",
+                readonlyPaths: ["readonly"],
+                readwritePaths: ["write"]
+            }),
+            "utf8"
+        );
+
+        expect(loadSandboxOptions(directory)).toEqual({
             network: "allow",
             onUnpermittedPath: "ask",
             readonlyPaths: ["readonly"],
@@ -29,51 +98,96 @@ describe("parseSandboxOptions", () => {
         });
     });
 
-    test("rejects an invalid sandbox option shape", () => {
-        expect(() =>
-            parseSandboxOptions({
-                sandbox: "invalid"
-            })
-        ).toThrow("sandbox must be an object");
+    test("parses comments and trailing commas in both config.json and config.jsonc", () => {
+        for (const name of ["config.json", "config.jsonc"]) {
+            const directory = createConfigDirectory();
+
+            fs.writeFileSync(
+                path.join(directory, name),
+                `{
+                    // Sandbox network policy.
+                    "network": "allow",
+                    "readonlyPaths": ["readonly"],
+                }`,
+                "utf8"
+            );
+
+            expect(loadSandboxOptions(directory)).toEqual({
+                ...DEFAULT_OPTIONS,
+                network: "allow",
+                readonlyPaths: ["readonly"]
+            });
+        }
     });
 
-    test("rejects an invalid network mode", () => {
-        expect(() =>
-            parseSandboxOptions({
-                sandbox: {
-                    network: "invalid"
-                }
-            })
-        ).toThrow('sandbox.network must be "allow" or "deny"');
+    test("allows a $schema reference", () => {
+        const directory = createConfigDirectory();
+        const schemaUrl = "https://example.com/config.schema.json";
+
+        fs.writeFileSync(
+            path.join(directory, "config.jsonc"),
+            JSON.stringify({ $schema: schemaUrl, network: "allow" }),
+            "utf8"
+        );
+
+        expect(loadSandboxOptions(directory)).toEqual({
+            ...DEFAULT_OPTIONS,
+            $schema: schemaUrl,
+            network: "allow"
+        });
+    });
+});
+
+describe("loadSandboxOptions validation", () => {
+    test("rejects the config when both candidate files exist", () => {
+        const directory = createConfigDirectory();
+
+        fs.writeFileSync(path.join(directory, "config.json"), "{}", "utf8");
+        fs.writeFileSync(path.join(directory, "config.jsonc"), "{}", "utf8");
+
+        expect(() => loadSandboxOptions(directory)).toThrow("Multiple sandbox config files found");
     });
 
-    test("rejects an invalid onUnpermittedPath mode", () => {
-        expect(() =>
-            parseSandboxOptions({
-                sandbox: {
-                    onUnpermittedPath: "invalid"
-                }
-            })
-        ).toThrow('sandbox.onUnpermittedPath must be "allow", "ask" or "deny"');
+    test("rejects malformed JSONC with the config path", () => {
+        const directory = createConfigDirectory();
+        const configPath = path.join(directory, "config.jsonc");
+
+        fs.writeFileSync(configPath, "{ invalid", "utf8");
+
+        expect(() => loadSandboxOptions(directory)).toThrow(`Invalid sandbox config in ${configPath}`);
     });
 
-    test("rejects non-string path entries", () => {
-        expect(() =>
-            parseSandboxOptions({
-                sandbox: {
-                    readwritePaths: ["valid", true]
-                }
-            })
-        ).toThrow("sandbox.readwritePaths[1] must be a string");
+    test("rejects invalid sandbox option values with the config path", () => {
+        const directory = createConfigDirectory();
+        const configPath = path.join(directory, "config.json");
+
+        fs.writeFileSync(configPath, JSON.stringify({ network: "invalid" }), "utf8");
+
+        expect(() => loadSandboxOptions(directory)).toThrow(`Invalid sandbox config in ${configPath}`);
+        expect(() => loadSandboxOptions(directory)).toThrow('network must be "allow" or "deny"');
     });
 
     test("rejects unknown option keys", () => {
-        expect(() =>
-            parseSandboxOptions({
-                sandbox: {
-                    readWritePaths: ["typo"]
-                }
-            })
-        ).toThrow("sandbox.readWritePaths must be removed");
+        const directory = createConfigDirectory();
+
+        fs.writeFileSync(path.join(directory, "config.json"), JSON.stringify({ readWritePaths: ["typo"] }), "utf8");
+
+        expect(() => loadSandboxOptions(directory)).toThrow("readWritePaths must be removed");
+    });
+
+    test("rejects a config candidate path that exists but cannot be read as a file", () => {
+        const directory = createConfigDirectory();
+
+        fs.mkdirSync(path.join(directory, "config.json"));
+
+        expect(() => loadSandboxOptions(directory)).toThrow("EISDIR");
+    });
+});
+
+describe("config.schema.json", () => {
+    test("matches the sandbox options schema generated from arktype", () => {
+        const schemaText = fs.readFileSync(new URL("../config.schema.json", import.meta.url), "utf8");
+
+        expect(JSON.parse(schemaText)).toEqual(sandboxOptionsSchema.toJsonSchema());
     });
 });

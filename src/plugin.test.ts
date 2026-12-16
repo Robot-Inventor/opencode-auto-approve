@@ -1,8 +1,21 @@
-import { describe, expect, test } from "vitest";
+import { afterAll, describe, expect, test } from "vitest";
 import type { Context } from "@opencode/plugin/promise/plugin";
+import os from "node:os";
+import path from "node:path";
 import plugin from "./index.js";
 
 const windowsOnly = process.platform === "win32" ? test : test.skip;
+const originalXdgConfigHome = process.env["XDG_CONFIG_HOME"];
+
+process.env["XDG_CONFIG_HOME"] = path.join(os.tmpdir(), `opencode-auto-approve-plugin-config-${String(process.pid)}`);
+
+afterAll(() => {
+    if (typeof originalXdgConfigHome === "undefined") {
+        delete process.env["XDG_CONFIG_HOME"];
+    } else {
+        process.env["XDG_CONFIG_HOME"] = originalXdgConfigHome;
+    }
+});
 
 describe("plugin lifecycle", () => {
     windowsOnly("disposes the shell hook and tool registration on cleanup", async () => {

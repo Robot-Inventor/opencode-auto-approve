@@ -3,6 +3,7 @@ import {
     hasAllowedPathWithin,
     isPathAllowed,
     isPathDenied,
+    isPathWriteProtected,
     resolveRealPath
 } from "./path-policy.js";
 import type { Context } from "@opencode/plugin/promise/plugin";
@@ -105,7 +106,9 @@ const deniedResource = ({ action, policy, resource, workspace }: ResourceCheck):
 
     if (isPathAllowed(policy, resolved, access)) return null;
 
-    return createDenial(action, isPathDenied(policy, resolved), resolved);
+    const hard = isPathDenied(policy, resolved) || (access === "write" && isPathWriteProtected(policy, resolved));
+
+    return createDenial(action, hard, resolved);
 };
 
 const deniedEvent = (workspace: string, policy: SandboxPathPolicy, event: PermissionEvaluation): Denial | null => {

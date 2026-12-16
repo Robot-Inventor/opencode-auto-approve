@@ -1,5 +1,6 @@
 import { createEvent, createFixture, setupGuard } from "./file-guard-test-helpers.js";
 import { describe, expect, test } from "vitest";
+import type { SandboxPathPolicy } from "./path-policy.js";
 import path from "node:path";
 
 const windowsOnly = process.platform === "win32" ? test : test.skip;
@@ -97,6 +98,29 @@ describe("file access guard allow behavior", () => {
             expect(deniedRead.message).toContain("Blocked by sandbox");
             expect(deniedExternal.effect).toBe("deny");
             expect(deniedExternal.message).toContain("Blocked by sandbox");
+
+            await registration.dispose();
+        } finally {
+            fixture.cleanup();
+        }
+    });
+
+    test("keeps write-protected config paths denied when configured to allow", async () => {
+        const fixture = createFixture();
+        const policy: SandboxPathPolicy = {
+            ...fixture.policy,
+            writeProtectedPaths: [fixture.readonlyDirectory]
+        };
+
+        try {
+            const { evaluate, registration } = await setupGuard(fixture.workspace, policy, "allow");
+            const configFile = path.join(fixture.readonlyDirectory, "config.json");
+            const read = await evaluate(createEvent("read", [configFile]));
+            const edit = await evaluate(createEvent("edit", [configFile]));
+
+            expect(read.effect).toBe("allow");
+            expect(edit.effect).toBe("deny");
+            expect(edit.message).toContain("Blocked by sandbox");
 
             await registration.dispose();
         } finally {

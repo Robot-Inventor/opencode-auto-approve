@@ -1,6 +1,6 @@
+import { loadSandboxOptions, resolveSandboxConfigDirectory } from "./options.js";
 import { Plugin } from "@opencode/plugin";
 import { createMxcRuntime } from "./sandbox.js";
-import { parseSandboxOptions } from "./options.js";
 import { registerFileAccessGuard } from "./file-guard.js";
 import { registerSandboxedSearch } from "./sandboxed-search.js";
 import { registerUnsandboxedShell } from "./unsandboxed.js";
@@ -29,8 +29,9 @@ export default Plugin.define({
     async setup(ctx) {
         if (process.platform !== "win32") return;
 
-        const options = parseSandboxOptions(ctx.options);
-        const runtime = createMxcRuntime(ctx.location.directory, options);
+        const configDirectory = resolveSandboxConfigDirectory();
+        const options = loadSandboxOptions(configDirectory);
+        const runtime = createMxcRuntime(ctx.location.directory, options, configDirectory);
         let observedShell: string | null = null;
         let shellHook: { dispose(): Promise<void> } | null = null;
         let toolRegistration: { dispose(): Promise<void> } | null = null;
