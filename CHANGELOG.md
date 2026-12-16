@@ -1,5 +1,21 @@
 # opencode-auto-approve
 
+## 0.3.0
+
+### Minor Changes
+
+- [#22](https://github.com/Robot-Inventor/opencode-auto-approve/pull/22) [`1aef18b`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/1aef18b2ee1d56e28a4ea855b7d8485b90e75224) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - feat: load sandbox settings from a JSONC file
+
+- [#20](https://github.com/Robot-Inventor/opencode-auto-approve/pull/20) [`58d0ec0`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/58d0ec041782634ab1b30b1b1559fa9e8c4f09db) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - feat: expose `shell_unsandboxed` as a direct tool and mention it in the `shell` tool description
+
+### Patch Changes
+
+- [#17](https://github.com/Robot-Inventor/opencode-auto-approve/pull/17) [`c3425eb`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/c3425eb641721ddb2a3aa8a60798e23c95457223) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - docs: add `shell_unsandboxed` permission example
+
+- [#19](https://github.com/Robot-Inventor/opencode-auto-approve/pull/19) [`0218b90`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/0218b90b54091e929823b9ab2e3de0cf7051e593) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - docs: clarify that the sandbox network policy does not affect OpenCode's web tools
+
+- [#24](https://github.com/Robot-Inventor/opencode-auto-approve/pull/24) [`3d2cece`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/3d2cececffe0ce61dc79663806a8da71ad0c099d) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - feat: instruct agents to try the sandboxed `shell` tool before `shell_unsandboxed`
+
 ## 0.2.1
 
 ### Patch Changes
