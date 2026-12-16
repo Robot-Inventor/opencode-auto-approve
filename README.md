@@ -18,7 +18,8 @@ On Windows, the built-in `shell` tool runs commands through [Microsoft eXecution
 - File tool paths are checked before writes commit. A concurrent process swapping a symlink or junction between the check and the operation is outside what this plugin can prevent.
 - The built-in `grep` and `glob` tools run ripgrep inside MXC with the same filesystem and network policy. Their filesystem access is enforced by the sandbox instead of host-side path resolution; malformed arguments such as NUL bytes are rejected before launch, and search fails closed when ripgrep or MXC is unavailable.
 - The `cd` tool is rejected while the sandbox is active so relative paths stay relative to the workspace.
-- Network access is denied by default.
+- Network access is denied by default for commands run inside the sandbox.
+- The sandbox covers the built-in `shell`, `grep`, and `glob` tools, plus the file access checks for `read`, `write`, `edit`, and `patch`. OpenCode's built-in web search and web fetch tools run in the OpenCode process outside the sandbox, so the sandbox's network policy does not affect them. Control those tools with OpenCode's own permission settings.
 - Environment variables from OpenCode's shell invocation are inherited.
 
 Supported sandbox shells are `cmd.exe` and PowerShell. Git Bash/MSYS shells cannot initialize inside the MXC process container and are rejected with an explicit error.
@@ -52,7 +53,7 @@ The plugin also registers the `shell_unsandboxed` tool for running commands dire
 }
 ```
 
-- `network`: `"deny"` (default) or `"allow"` for outbound network access.
+- `network`: `"deny"` (default) or `"allow"` for outbound network access from commands run inside the sandbox (the built-in `shell` tool and the ripgrep processes used by `grep` and `glob`). It does not affect OpenCode's built-in web search and web fetch tools, nor `shell_unsandboxed`, because they run outside the sandbox.
 - `onUnpermittedPath`: `"deny"` (default), `"ask"`, or `"allow"` when `read`, `write`, `edit`, `patch`, or external-directory path checks access a path outside the sandbox. `"ask"` requests user approval, and `"allow"` defers to OpenCode's normal permission rules. Verification failures, the plugin runtime directory, environment-prefixed resources, and wildcard external-directory patterns are still denied. `grep` and `glob` search paths are enforced by the MXC sandbox instead of this host-side path check.
 - `readwritePaths`: additional paths to allow read-write access.
 - `readonlyPaths`: additional paths to allow read-only access.
