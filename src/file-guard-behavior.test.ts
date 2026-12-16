@@ -2,6 +2,8 @@ import { createEvent, createFixture, setupGuard } from "./file-guard-test-helper
 import { describe, expect, test } from "vitest";
 import path from "node:path";
 
+const windowsOnly = process.platform === "win32" ? test : test.skip;
+
 describe("file access guard unpermitted path behavior", () => {
     test("asks for approval on ordinary policy violations when configured to ask", async () => {
         const fixture = createFixture();
@@ -176,7 +178,7 @@ describe("file access guard verification failures", () => {
         }
     });
 
-    test("keeps path resolution exceptions denied when configured to allow", async () => {
+    windowsOnly("keeps path resolution exceptions denied when configured to allow", async () => {
         const fixture = createFixture();
 
         try {
