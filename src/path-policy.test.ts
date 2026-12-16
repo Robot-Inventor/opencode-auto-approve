@@ -18,7 +18,7 @@ const createDirectoryLink = (target: string, linkPath: string): void => {
 
 describe("createSandboxPathPolicy", () => {
     test("builds the same path scopes as the MXC configuration", () => {
-        const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "path-policy-test-"));
+        const workspace = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "path-policy-test-")));
         const runtimeDirectory = path.join(workspace, "runtime");
 
         try {
@@ -30,7 +30,7 @@ describe("createSandboxPathPolicy", () => {
             });
 
             expect(policy.readwritePaths).toContain(path.resolve(workspace));
-            expect(policy.readwritePaths).toContain(path.resolve(os.tmpdir()));
+            expect(policy.readwritePaths).toContain(fs.realpathSync.native(os.tmpdir()));
             expect(policy.readwritePaths).toContain(path.resolve(workspace, "writable"));
             expect(policy.readonlyPaths).toContain(path.resolve(workspace, "docs"));
             expect(policy.deniedPaths).toEqual([path.resolve(runtimeDirectory)]);
@@ -40,7 +40,7 @@ describe("createSandboxPathPolicy", () => {
     });
 
     test("resolves a linked workspace to its final target", () => {
-        const root = fs.mkdtempSync(path.join(os.tmpdir(), "path-policy-link-test-"));
+        const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "path-policy-link-test-")));
         const workspace = path.join(root, "workspace");
         const link = path.join(root, "link");
         const runtimeDirectory = path.join(root, "runtime");
@@ -137,7 +137,7 @@ describe("resolveRequestedPath", () => {
 
 describe("resolveRealPath", () => {
     test("resolves paths that do not exist yet", () => {
-        const root = fs.mkdtempSync(path.join(os.tmpdir(), "realpath-test-"));
+        const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "realpath-test-")));
         const target = path.join(root, "missing", "file.txt");
 
         try {
@@ -148,7 +148,7 @@ describe("resolveRealPath", () => {
     });
 
     test("resolves directory junctions to their final target", () => {
-        const root = fs.mkdtempSync(path.join(os.tmpdir(), "realpath-link-test-"));
+        const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "realpath-link-test-")));
         const targetDirectory = path.join(root, "target");
         const linkDirectory = path.join(root, "link");
 
@@ -165,7 +165,7 @@ describe("resolveRealPath", () => {
     });
 
     test("resolves links whose target does not exist yet", () => {
-        const root = fs.mkdtempSync(path.join(os.tmpdir(), "realpath-dangling-test-"));
+        const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "realpath-dangling-test-")));
         const targetDirectory = path.join(root, "missing-target");
         const linkDirectory = path.join(root, "link");
 
