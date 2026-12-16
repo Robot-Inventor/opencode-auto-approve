@@ -8,7 +8,9 @@ on:
 
 jobs:
     test:
-        runs-on: windows-latest
+        # MXC ProcessContainer requires PSEC, which is currently enabled only on Windows 11 runners.
+        # Windows Server runners (windows-latest, windows-2025) do not have PSEC enabled.
+        runs-on: windows-11-arm
 
         permissions:
             contents: read
