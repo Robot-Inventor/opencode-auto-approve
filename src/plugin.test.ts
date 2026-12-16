@@ -107,7 +107,7 @@ describe("plugin lifecycle", () => {
         expect(toolAdded).toBe(true);
         expect(updatedTools).toEqual(expect.arrayContaining(["grep", "glob", "shell"]));
         expect(shellTool.description).toBe(
-            "Original shell description\n\nThis tool runs inside the Windows sandbox. If the sandbox blocks a command, use shell_unsandboxed instead; it runs directly on the host and requires user approval."
+            "Original shell description\n\nThis tool runs inside the Windows sandbox. Always try this tool first for shell commands. If the sandbox blocks a command, use shell_unsandboxed instead; it runs directly on the host and requires user approval."
         );
 
         expect(hookDisposed).toBe(true);
