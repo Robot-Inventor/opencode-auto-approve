@@ -34,6 +34,7 @@ export default Plugin.define({
         let observedShell: string | null = null;
         let shellHook: { dispose(): Promise<void> } | null = null;
         let toolRegistration: { dispose(): Promise<void> } | null = null;
+        let shellGuidance: { dispose(): Promise<void> } | null = null;
         let fileGuard: { dispose(): Promise<void> } | null = null;
         let searchRegistration: { dispose(): Promise<void> } | null = null;
 
@@ -45,17 +46,27 @@ export default Plugin.define({
 
             fileGuard = await registerFileAccessGuard(ctx, runtime.pathPolicy, options.onUnpermittedPath);
             toolRegistration = await registerUnsandboxedShell(ctx, () => observedShell ?? resolveHostShell());
+            shellGuidance = await ctx.tool.transform((editor) => {
+                editor.update("shell", (tool) => {
+                    tool.description = `${tool.description}\n\nThis tool runs inside the Windows sandbox. If the sandbox blocks a command, use shell_unsandboxed instead; it runs directly on the host and requires user approval.`;
+                });
+            });
+
             searchRegistration = await registerSandboxedSearch(ctx, runtime);
         } catch (error) {
-            await disposeRegistrations([toolRegistration, searchRegistration, shellHook, fileGuard], runtime).catch(
-                () => null
-            );
+            await disposeRegistrations(
+                [toolRegistration, shellGuidance, searchRegistration, shellHook, fileGuard],
+                runtime
+            ).catch(() => null);
 
             throw error;
         }
 
         return async (): Promise<void> => {
-            await disposeRegistrations([toolRegistration, searchRegistration, shellHook, fileGuard], runtime);
+            await disposeRegistrations(
+                [toolRegistration, shellGuidance, searchRegistration, shellHook, fileGuard],
+                runtime
+            );
         };
     }
 });

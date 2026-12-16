@@ -12,6 +12,9 @@ describe("plugin lifecycle", () => {
         let toolAdded = false;
         let toolHookDisposed = false;
         const updatedTools: string[] = [];
+        const shellTool: { description: string } = {
+            description: "Original shell description"
+        };
 
         const noop = (): Promise<void> => Promise.resolve();
 
@@ -60,8 +63,12 @@ describe("plugin lifecycle", () => {
                         add: (): void => {
                             toolAdded = true;
                         },
-                        update: (id: string): void => {
+                        update: (id: string, update: (tool: { description: string }) => void): void => {
                             updatedTools.push(id);
+
+                            if (id === "shell") {
+                                update(shellTool);
+                            }
                         }
                     });
 
@@ -85,7 +92,11 @@ describe("plugin lifecycle", () => {
         }
 
         expect(toolAdded).toBe(true);
-        expect(updatedTools).toEqual(expect.arrayContaining(["grep", "glob"]));
+        expect(updatedTools).toEqual(expect.arrayContaining(["grep", "glob", "shell"]));
+        expect(shellTool.description).toBe(
+            "Original shell description\n\nThis tool runs inside the Windows sandbox. If the sandbox blocks a command, use shell_unsandboxed instead; it runs directly on the host and requires user approval."
+        );
+
         expect(hookDisposed).toBe(true);
         expect(permissionDisposed).toBe(true);
         expect(toolDisposed).toBe(true);

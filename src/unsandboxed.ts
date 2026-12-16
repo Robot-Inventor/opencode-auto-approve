@@ -22,6 +22,10 @@ import { shellInvocation } from "./shell.js";
 const TOOL_DESCRIPTION =
     "Execute a shell command directly on the host outside the sandbox. Use this only when the command cannot run inside the sandbox. The user must approve the request. Commands still running after their timeout move to the background. Background commands return immediately, and you will be notified when they complete.";
 
+const TOOL_OPTIONS = {
+    codemode: false
+} as const;
+
 interface StartCommandInput {
     background: boolean;
     command: string;
@@ -277,7 +281,8 @@ const registerUnsandboxedShell = async (
                 required: ["command"],
                 type: "object"
             },
-            name: "shell_unsandboxed"
+            name: "shell_unsandboxed",
+            options: TOOL_OPTIONS
         });
     });
 

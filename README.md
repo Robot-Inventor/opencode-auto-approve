@@ -24,7 +24,7 @@ On Windows, the built-in `shell` tool runs commands through [Microsoft eXecution
 
 Supported sandbox shells are `cmd.exe` and PowerShell. Git Bash/MSYS shells cannot initialize inside the MXC process container and are rejected with an explicit error.
 
-The plugin also registers the `shell_unsandboxed` tool for running commands directly on the host. Each call requires user permission (`shell_unsandboxed`). It supports background execution: pass `background: true`, or let a foreground command exceed its timeout and it moves to the background. The session is notified when the command finishes. Output is stored under OpenCode's shell directory (`<data>/shell/<projectID>/<shellID>-unsandboxed.out`), with previews keeping the beginning and end within 50 KiB and 2,000 lines. Outputs older than 7 days are removed best-effort on startup and hourly.
+The plugin also registers the `shell_unsandboxed` tool as a direct tool for running commands directly on the host, and notes that fallback in the built-in `shell` tool description. Each call requires user permission (`shell_unsandboxed`). It supports background execution: pass `background: true`, or let a foreground command exceed its timeout and it moves to the background. The session is notified when the command finishes. Output is stored under OpenCode's shell directory (`<data>/shell/<projectID>/<shellID>-unsandboxed.out`), with previews keeping the beginning and end within 50 KiB and 2,000 lines. Outputs older than 7 days are removed best-effort on startup and hourly.
 
 ## Configuration
 
