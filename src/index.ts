@@ -49,7 +49,7 @@ export default Plugin.define({
             toolRegistration = await registerUnsandboxedShell(ctx, () => observedShell ?? resolveHostShell());
             shellGuidance = await ctx.tool.transform((editor) => {
                 editor.update("shell", (tool) => {
-                    tool.description = `${tool.description}\n\nThis tool runs inside the Windows sandbox. If the sandbox blocks a command, use shell_unsandboxed instead; it runs directly on the host and requires user approval.`;
+                    tool.description = `${tool.description}\n\nThis tool runs inside the Windows sandbox. Always try this tool first for shell commands. If the sandbox blocks a command, use shell_unsandboxed instead; it runs directly on the host and requires user approval.`;
                 });
             });
 

@@ -20,7 +20,7 @@ import path from "node:path";
 import { shellInvocation } from "./shell";
 
 const TOOL_DESCRIPTION =
-    "Execute a shell command directly on the host outside the sandbox. Use this only when the command cannot run inside the sandbox. The user must approve the request. Commands still running after their timeout move to the background. Background commands return immediately, and you will be notified when they complete.";
+    "Execute a shell command directly on the host outside the sandbox. First try running the command with the sandboxed `shell` tool; use this tool only when the command cannot run inside the sandbox. The user must approve the request. Commands still running after their timeout move to the background. Background commands return immediately, and you will be notified when they complete.";
 
 const TOOL_OPTIONS = {
     codemode: false
