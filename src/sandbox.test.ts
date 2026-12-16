@@ -1,5 +1,5 @@
 import { MXC_CONFIG_ENV, MXC_LAUNCH_ENV } from "./mxc.js";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { createMxcRuntime } from "./sandbox.js";
 import fs from "node:fs";
 import os from "node:os";

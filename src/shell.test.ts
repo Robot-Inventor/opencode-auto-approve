@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { quoteWindowsArgument, resolveHostShell, resolveSandboxShell, shellInvocation } from "./shell.js";
 
 const windowsOnly = process.platform === "win32" ? test : test.skip;
@@ -40,7 +40,7 @@ describe("shell helpers", () => {
 
         expect(resolved).not.toBe(packaged);
         expect(resolved.toLowerCase().split("\\")).not.toContain("windowsapps");
-        expect(resolveHostShell()).toBeString();
+        expect(typeof resolveHostShell()).toBe("string");
     });
 
     windowsOnly("rejects unsupported sandbox shells", () => {
