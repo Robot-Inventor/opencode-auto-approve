@@ -20,4 +20,16 @@ jobs:
             - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
 
             - run: bun install --frozen-lockfile
+
+            - name: Install ripgrep
+              shell: pwsh
+              run: |
+                  $version = '16.0.0'
+                  $archive = Join-Path $env:RUNNER_TEMP 'ripgrep.zip'
+                  $destination = Join-Path $env:RUNNER_TEMP 'ripgrep'
+                  Invoke-WebRequest "https://github.com/BurntSushi/ripgrep/releases/download/$version/ripgrep-$version-aarch64-pc-windows-msvc.zip" -OutFile $archive
+                  Expand-Archive -LiteralPath $archive -DestinationPath $destination
+                  $rg = Get-ChildItem -LiteralPath $destination -Filter rg.exe -Recurse | Select-Object -First 1
+                  $rg.Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
             - run: bun run test
