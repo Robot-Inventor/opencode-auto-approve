@@ -18,7 +18,9 @@ import { renderGlobEntries, renderGrepMatches } from "./search-render";
 import type { Context } from "@opencode/plugin/promise/plugin";
 import type { MxcRuntime } from "./sandbox";
 import type { ToolContext } from "@opencode/plugin/promise/tool";
+import { isAlwaysBlockedPathPair } from "./sensitive-paths";
 import path from "node:path";
+import { resolveRealPath } from "./path-policy";
 
 const DEFAULT_PATH = ".";
 const NO_OUTPUT_COUNT = 0;
@@ -28,6 +30,7 @@ const POSIX_SEPARATOR = "/";
 
 interface SearchDependencies {
     ctx: Context;
+    realWorkspace: string;
     runtime: MxcRuntime;
     workspace: string;
 }
@@ -46,12 +49,29 @@ const isWithin = (root: string, target: string): boolean => {
 };
 
 const internalRoots = (ctx: Context): string[] => {
-    const directory = path.resolve(ctx.location.directory);
-    const projectDirectory = path.resolve(ctx.location.project.directory);
+    const directory = resolveRealPath(path.resolve(ctx.location.directory));
+    const projectDirectory = resolveRealPath(path.resolve(ctx.location.project.directory));
     const projectRoot = path.parse(projectDirectory).root;
     const isFilesystemRoot = projectDirectory.toLowerCase() === projectRoot.toLowerCase();
 
     return isFilesystemRoot ? [directory] : [directory, projectDirectory];
+};
+
+const assertAllowedSearchTarget = (target: string, dependencies: SearchDependencies): string => {
+    const absoluteTarget = path.resolve(target);
+    const resolved = resolveRealPath(absoluteTarget);
+    const blocked = isAlwaysBlockedPathPair({
+        realWorkspace: dependencies.realWorkspace,
+        requested: absoluteTarget,
+        resolved,
+        workspace: dependencies.workspace
+    });
+
+    if (blocked) {
+        throw new Error(`Blocked by sandbox: access to ${absoluteTarget} is not allowed.`);
+    }
+
+    return resolved;
 };
 
 const assertExternalPermission = async (ctx: Context, context: ToolContext, target: string): Promise<void> => {
@@ -139,21 +159,23 @@ const executeGrep = async (
 ): Promise<SearchToolResult> => {
     const input = parseGrepInput(rawInput);
     const target = resolveSearchPath(input, dependencies.workspace);
+    const resolvedTarget = assertAllowedSearchTarget(target, dependencies);
 
-    await assertExternalPermission(dependencies.ctx, context, target);
+    await assertExternalPermission(dependencies.ctx, context, resolvedTarget);
     await assertGrepPermission(dependencies.ctx, input, context);
 
     const state: GrepCollectorState = {
-        cwd: dependencies.workspace,
+        cwd: dependencies.realWorkspace,
         limit: input.limit,
         matches: [],
+        realWorkspace: dependencies.realWorkspace,
         truncated: false,
-        workspace: dependencies.workspace
+        workspace: dependencies.realWorkspace
     };
 
     await runRipgrep({
-        args: buildGrepArgs(input, target),
-        cwd: dependencies.workspace,
+        args: buildGrepArgs(input, resolvedTarget),
+        cwd: dependencies.realWorkspace,
         displayPath: input.path ?? DEFAULT_PATH,
         globErrorLabel: "include",
         hasOutput: () => state.matches.length > NO_OUTPUT_COUNT,
@@ -162,7 +184,7 @@ const executeGrep = async (
         signal: context.signal
     });
 
-    const rendered = renderGrepMatches(state.matches, state.truncated, dependencies.workspace);
+    const rendered = renderGrepMatches(state.matches, state.truncated, dependencies.realWorkspace);
 
     return {
         content: rendered.content,
@@ -181,21 +203,23 @@ const executeGlob = async (
 ): Promise<SearchToolResult> => {
     const input = parseGlobInput(rawInput);
     const target = resolveSearchPath(input, dependencies.workspace);
+    const resolvedTarget = assertAllowedSearchTarget(target, dependencies);
 
-    await assertExternalPermission(dependencies.ctx, context, target);
+    await assertExternalPermission(dependencies.ctx, context, resolvedTarget);
     await assertGlobPermission(dependencies.ctx, input, context);
 
     const state: GlobCollectorState = {
-        cwd: dependencies.workspace,
+        cwd: dependencies.realWorkspace,
         entries: [],
         limit: input.limit,
+        realWorkspace: dependencies.realWorkspace,
         truncated: false,
-        workspace: dependencies.workspace
+        workspace: dependencies.realWorkspace
     };
 
     await runRipgrep({
-        args: buildGlobArgs(input, target),
-        cwd: dependencies.workspace,
+        args: buildGlobArgs(input, resolvedTarget),
+        cwd: dependencies.realWorkspace,
         displayPath: input.path ?? DEFAULT_PATH,
         globErrorLabel: "pattern",
         hasOutput: () => state.entries.length > NO_OUTPUT_COUNT,
@@ -205,7 +229,7 @@ const executeGlob = async (
     });
 
     return {
-        content: renderGlobEntries(state.entries, state.truncated, dependencies.workspace),
+        content: renderGlobEntries(state.entries, state.truncated, dependencies.realWorkspace),
         metadata: {
             count: state.entries.length,
             truncated: state.truncated
@@ -218,6 +242,7 @@ const registerSandboxedSearch = async (ctx: Context, runtime: MxcRuntime): Promi
     const workspace = path.resolve(ctx.location.directory);
     const dependencies: SearchDependencies = {
         ctx,
+        realWorkspace: resolveRealPath(workspace),
         runtime,
         workspace
     };

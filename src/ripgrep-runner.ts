@@ -1,7 +1,9 @@
 import { type SearchEntry, type SearchMatch, normalizePath, parseGrepMatch } from "./search-parse";
 import type { HostProcessResult } from "./host-process";
 import type { MxcRuntime } from "./sandbox";
+import { isAlwaysBlockedPathPair } from "./sensitive-paths";
 import path from "node:path";
+import { resolveRealPath } from "./path-policy";
 import { resolveRipgrepExecutable } from "./shell";
 
 const SEARCH_TIMEOUT_MS = 30_000;
@@ -21,6 +23,7 @@ interface GlobCollectorState {
     cwd: string;
     entries: SearchEntry[];
     limit: number;
+    realWorkspace: string;
     truncated: boolean;
     workspace: string;
 }
@@ -29,6 +32,7 @@ interface GrepCollectorState {
     cwd: string;
     limit: number;
     matches: SearchMatch[];
+    realWorkspace: string;
     truncated: boolean;
     workspace: string;
 }
@@ -142,6 +146,20 @@ const collectGrepLine = (state: GrepCollectorState, line: string): boolean => {
 
     if (match === null) return false;
 
+    const absolute = path.resolve(state.workspace, match.entry.path);
+    const resolved = resolveRealPath(absolute);
+
+    if (
+        isAlwaysBlockedPathPair({
+            realWorkspace: state.realWorkspace,
+            requested: absolute,
+            resolved,
+            workspace: state.workspace
+        })
+    ) {
+        return false;
+    }
+
     if (state.matches.length >= state.limit) {
         state.truncated = true;
 
@@ -156,14 +174,26 @@ const collectGrepLine = (state: GrepCollectorState, line: string): boolean => {
 const collectGlobLine = (state: GlobCollectorState, line: string): boolean => {
     if (line === EMPTY) return false;
 
+    const normalized = normalizePath(line);
+    const absolute = path.resolve(state.cwd, normalized);
+    const resolved = resolveRealPath(absolute);
+
+    if (
+        isAlwaysBlockedPathPair({
+            realWorkspace: state.realWorkspace,
+            requested: absolute,
+            resolved,
+            workspace: state.workspace
+        })
+    ) {
+        return false;
+    }
+
     if (state.entries.length >= state.limit) {
         state.truncated = true;
 
         return true;
     }
-
-    const normalized = normalizePath(line);
-    const absolute = path.resolve(state.cwd, normalized);
 
     state.entries.push({
         path: path.relative(state.workspace, absolute),

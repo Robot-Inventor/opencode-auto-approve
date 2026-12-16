@@ -1,37 +1,14 @@
+import { createGrepMatchLine, withSearch } from "./sandboxed-search-test-helpers";
 import { describe, expect, test } from "vitest";
 import type { HostProcessResult } from "./host-process";
 import fs from "node:fs";
 import path from "node:path";
-import { withSearch } from "./sandboxed-search-test-helpers";
 
 const windowsOnly = process.platform === "win32" ? test : test.skip;
 const GREP_TOOL = "grep";
 const GLOB_TOOL = "glob";
 const SINGLE_RESULT_LIMIT = 1;
-const ABSOLUTE_OFFSET_KEY = "absolute_offset";
-const LINE_NUMBER_KEY = "line_number";
-const MATCH_LINE_JSON = JSON.stringify({
-    data: {
-        [ABSOLUTE_OFFSET_KEY]: 0,
-        [LINE_NUMBER_KEY]: 1,
-        lines: {
-            text: "needle\n"
-        },
-        path: {
-            text: "a.ts"
-        },
-        submatches: [
-            {
-                end: 6,
-                match: {
-                    text: "needle"
-                },
-                start: 0
-            }
-        ]
-    },
-    type: "match"
-});
+const MATCH_LINE_JSON = createGrepMatchLine("a.ts", "needle");
 
 describe("sandboxed grep", () => {
     windowsOnly("runs ripgrep with hidden files and excludes .git", async () => {
