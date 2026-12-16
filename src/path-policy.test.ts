@@ -1,7 +1,6 @@
 import {
     type SandboxPathPolicy,
     createSandboxPathPolicy,
-    hasDeniedPathWithin,
     isPathAllowed,
     resolveRealPath,
     resolveRequestedPath
@@ -121,21 +120,6 @@ describe("isPathAllowed", () => {
 
         expect(isPathAllowed(policy, target, "read")).toBe(true);
         expect(isPathAllowed(policy, target, "write")).toBe(true);
-    });
-});
-
-describe("hasDeniedPathWithin", () => {
-    const root = path.resolve(os.tmpdir(), "sandbox-policy-sample");
-    const policy: SandboxPathPolicy = {
-        deniedPaths: [path.join(root, "readwrite", "denied")],
-        readonlyPaths: [path.join(root, "readonly")],
-        readwritePaths: [path.join(root, "readwrite")]
-    };
-
-    test("detects search roots that could reach denied paths", () => {
-        expect(hasDeniedPathWithin(policy, path.join(root, "readwrite"))).toBe(true);
-        expect(hasDeniedPathWithin(policy, path.join(root, "readwrite", "denied"))).toBe(true);
-        expect(hasDeniedPathWithin(policy, path.join(root, "readonly"))).toBe(false);
     });
 });
 

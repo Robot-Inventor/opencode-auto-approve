@@ -2,6 +2,7 @@ import { Plugin } from "@opencode/plugin";
 import { createMxcRuntime } from "./sandbox.js";
 import { parseSandboxOptions } from "./options.js";
 import { registerFileAccessGuard } from "./file-guard.js";
+import { registerSandboxedSearch } from "./sandboxed-search.js";
 import { registerUnsandboxedShell } from "./unsandboxed.js";
 import { resolveHostShell } from "./shell.js";
 
@@ -34,6 +35,7 @@ export default Plugin.define({
         let shellHook: { dispose(): Promise<void> } | null = null;
         let toolRegistration: { dispose(): Promise<void> } | null = null;
         let fileGuard: { dispose(): Promise<void> } | null = null;
+        let searchRegistration: { dispose(): Promise<void> } | null = null;
 
         try {
             shellHook = await ctx.shell.hook("create.before", (event) => {
@@ -43,14 +45,17 @@ export default Plugin.define({
 
             fileGuard = await registerFileAccessGuard(ctx, runtime.pathPolicy, options.onUnpermittedPath);
             toolRegistration = await registerUnsandboxedShell(ctx, () => observedShell ?? resolveHostShell());
+            searchRegistration = await registerSandboxedSearch(ctx, runtime);
         } catch (error) {
-            await disposeRegistrations([toolRegistration, shellHook, fileGuard], runtime).catch(() => null);
+            await disposeRegistrations([toolRegistration, searchRegistration, shellHook, fileGuard], runtime).catch(
+                () => null
+            );
 
             throw error;
         }
 
         return async (): Promise<void> => {
-            await disposeRegistrations([toolRegistration, shellHook, fileGuard], runtime);
+            await disposeRegistrations([toolRegistration, searchRegistration, shellHook, fileGuard], runtime);
         };
     }
 });

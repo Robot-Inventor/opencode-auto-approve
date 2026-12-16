@@ -16,6 +16,7 @@ On Windows, the built-in `shell` tool runs commands through [Microsoft eXecution
 - `%USERPROFILE%`, system directories, and tool directories on `PATH` are read-only.
 - The built-in `read`, `write`, `edit`, and `patch` tools use the same filesystem policy, resolving symlinks and junctions to their final targets.
 - File tool paths are checked before writes commit. A concurrent process swapping a symlink or junction between the check and the operation is outside what this plugin can prevent.
+- The built-in `grep` and `glob` tools run ripgrep inside MXC with the same filesystem and network policy. Their filesystem access is enforced by the sandbox instead of host-side path resolution; malformed arguments such as NUL bytes are rejected before launch, and search fails closed when ripgrep or MXC is unavailable.
 - The `cd` tool is rejected while the sandbox is active so relative paths stay relative to the workspace.
 - Network access is denied by default.
 - Environment variables from OpenCode's shell invocation are inherited.
@@ -45,7 +46,7 @@ The plugin also registers the `shell_unsandboxed` tool for running commands dire
 ```
 
 - `network`: `"deny"` (default) or `"allow"` for outbound network access.
-- `onUnpermittedPath`: `"deny"` (default), `"ask"`, or `"allow"` when a built-in file tool accesses a path outside the sandbox. `"ask"` requests user approval, and `"allow"` defers to OpenCode's normal permission rules. Verification failures, the plugin runtime directory, environment-prefixed resources, and unresolvable or wildcard paths are still denied.
+- `onUnpermittedPath`: `"deny"` (default), `"ask"`, or `"allow"` when `read`, `write`, `edit`, `patch`, or external-directory path checks access a path outside the sandbox. `"ask"` requests user approval, and `"allow"` defers to OpenCode's normal permission rules. Verification failures, the plugin runtime directory, environment-prefixed resources, and wildcard external-directory patterns are still denied. `grep` and `glob` search paths are enforced by the MXC sandbox instead of this host-side path check.
 - `readwritePaths`: additional paths to allow read-write access.
 - `readonlyPaths`: additional paths to allow read-only access.
 

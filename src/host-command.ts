@@ -177,4 +177,4 @@ const formatCommandResult = (result: CommandResult, timeoutMs: number): string =
     return parts.length === NO_PARTS ? "(no output)" : parts.join("\n\n");
 };
 
-export { formatCommandResult, runHostCommand, type CommandResult };
+export { formatCommandResult, killProcessTree, runHostCommand, type CommandResult };

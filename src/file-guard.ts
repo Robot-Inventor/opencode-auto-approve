@@ -1,11 +1,9 @@
 import {
     type SandboxPathPolicy,
     hasAllowedPathWithin,
-    hasDeniedPathWithin,
     isPathAllowed,
     isPathDenied,
-    resolveRealPath,
-    resolveRequestedPath
+    resolveRealPath
 } from "./path-policy.js";
 import type { Context } from "@opencode/plugin/promise/plugin";
 import type { PermissionEvaluation } from "@opencode/plugin/promise/permission";
@@ -13,8 +11,6 @@ import type { SandboxOptions } from "./options.js";
 import path from "node:path";
 
 type ResourceAction = "edit" | "external_directory" | "read";
-type SearchAction = "glob" | "grep";
-type GuardedAction = ResourceAction | SearchAction;
 
 interface ResourceCheck {
     action: ResourceAction;
@@ -23,15 +19,8 @@ interface ResourceCheck {
     workspace: string;
 }
 
-interface SearchCheck {
-    action: SearchAction;
-    metadata: Record<string, unknown> | undefined;
-    policy: SandboxPathPolicy;
-    workspace: string;
-}
-
 interface Denial {
-    action: GuardedAction;
+    action: ResourceAction;
     hard: boolean;
     target: string;
 }
@@ -46,10 +35,8 @@ const TRAILING_WILDCARD = /[\\/]\*$/u;
 const TRAILING_SEPARATORS = /[\\/]+$/u;
 const WINDOWS_DRIVE_ROOT = /^[A-Za-z]:$/u;
 const ENVIRONMENT_PREFIX = /^[A-Za-z][A-Za-z0-9._-]+:/u;
-const SEARCH_WILDCARD = /[*?]/u;
+const WILDCARD = /[*?]/u;
 const WINDOWS_ROOT_SUFFIX = "\\";
-const SEARCH_PATH_KEY = "path";
-const DEFAULT_SEARCH_PATH = ".";
 const CD_TOOL = "cd";
 const UNKNOWN_SHELL_BOUNDARY = "*";
 const CD_BLOCKED_MESSAGE = "Blocked by sandbox: changing the working directory is not allowed.";
@@ -58,14 +45,12 @@ const VERIFICATION_FAILED_MESSAGE = "Blocked by sandbox: unable to verify the re
 const isResourceAction = (action: string): action is ResourceAction =>
     action === "read" || action === "edit" || action === "external_directory";
 
-const isSearchAction = (action: string): action is SearchAction => action === "grep" || action === "glob";
-
 const isSkillUri = (resource: string): boolean => resource.startsWith("skill://");
 
 const resolveExternalDirectoryTarget = (resource: string): string | null => {
     const withoutStar = resource.replace(TRAILING_WILDCARD, "");
 
-    if (SEARCH_WILDCARD.test(withoutStar)) return null;
+    if (WILDCARD.test(withoutStar)) return null;
 
     const trimmed = withoutStar.replace(TRAILING_SEPARATORS, "");
 
@@ -74,35 +59,22 @@ const resolveExternalDirectoryTarget = (resource: string): string | null => {
     return trimmed === "" ? resource : trimmed;
 };
 
-const searchPath = (metadata: Record<string, unknown>): string | null => {
-    if (!(SEARCH_PATH_KEY in metadata)) return null;
-
-    const value = metadata[SEARCH_PATH_KEY];
-
-    return typeof value === "string" && value !== "" ? value : DEFAULT_SEARCH_PATH;
-};
-
-const denialReason = (action: GuardedAction, target: string): string => {
+const denialReason = (action: ResourceAction, target: string): string => {
     if (action === "edit") return `write access to ${target} is outside the allowed sandbox paths.`;
-
     if (action === "read") return `read access to ${target} is outside the allowed sandbox paths.`;
-
-    if (isSearchAction(action)) {
-        return `search access to ${target} could reach files outside the allowed sandbox paths.`;
-    }
 
     return `access to ${target} is outside the allowed sandbox paths.`;
 };
 
-const deniedMessage = (action: GuardedAction, target: string): string =>
+const deniedMessage = (action: ResourceAction, target: string): string =>
     `Blocked by sandbox: ${denialReason(action, target)}`;
 
-const approvalMessage = (action: GuardedAction, target: string): string =>
+const approvalMessage = (action: ResourceAction, target: string): string =>
     `Sandbox approval required: ${denialReason(action, target)}`;
 
 const isEnvironmentPrefixed = (value: string): boolean => ENVIRONMENT_PREFIX.test(value);
 
-const createDenial = (action: GuardedAction, hard: boolean, target: string): Denial => ({
+const createDenial = (action: ResourceAction, hard: boolean, target: string): Denial => ({
     action,
     hard,
     target
@@ -136,34 +108,7 @@ const deniedResource = ({ action, policy, resource, workspace }: ResourceCheck):
     return createDenial(action, isPathDenied(policy, resolved), resolved);
 };
 
-const deniedSearch = ({ action, metadata, policy, workspace }: SearchCheck): Denial | null => {
-    if (!metadata) return createDenial(action, true, DEFAULT_SEARCH_PATH);
-
-    const requested = searchPath(metadata);
-
-    if (requested === null) return createDenial(action, true, DEFAULT_SEARCH_PATH);
-    if (isEnvironmentPrefixed(requested)) return createDenial(action, true, requested);
-    if (SEARCH_WILDCARD.test(requested)) return createDenial(action, true, requested);
-
-    const resolved = resolveRealPath(resolveRequestedPath(requested, workspace));
-
-    if (isPathDenied(policy, resolved) || hasDeniedPathWithin(policy, resolved)) {
-        return createDenial(action, true, resolved);
-    }
-
-    return isPathAllowed(policy, resolved, "read") ? null : createDenial(action, false, resolved);
-};
-
 const deniedEvent = (workspace: string, policy: SandboxPathPolicy, event: PermissionEvaluation): Denial | null => {
-    if (isSearchAction(event.action)) {
-        return deniedSearch({
-            action: event.action,
-            metadata: event.metadata,
-            policy,
-            workspace
-        });
-    }
-
     if (!isResourceAction(event.action)) return null;
 
     let firstDenial: Denial | null = null;
@@ -227,8 +172,8 @@ const registerFileAccessGuard = async (
     });
 
     try {
-        const permissionRegistration = await ctx.permission.hook("evaluate", (event: PermissionEvaluation) => {
-            if (!isResourceAction(event.action) && !isSearchAction(event.action)) return;
+        const permissionRegistration = await ctx.permission.hook("evaluate", (event) => {
+            if (!isResourceAction(event.action)) return;
 
             return ctx.session.get({ sessionID: event.sessionID }).then(
                 (session) => {
