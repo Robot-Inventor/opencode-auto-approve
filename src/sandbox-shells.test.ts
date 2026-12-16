@@ -46,6 +46,7 @@ describe("MXC shell compatibility", () => {
         const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-auto-approve-test-"));
         const runtime = createMxcRuntime(workspace, {
             network: "deny",
+            onUnpermittedPath: "deny",
             readonlyPaths: [],
             readwritePaths: []
         });
@@ -69,6 +70,7 @@ describe("MXC shell compatibility", () => {
         const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-auto-approve-test-"));
         const runtime = createMxcRuntime(workspace, {
             network: "deny",
+            onUnpermittedPath: "deny",
             readonlyPaths: [],
             readwritePaths: []
         });
@@ -90,6 +92,7 @@ describe("MXC shell compatibility", () => {
         const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-auto-approve-test-"));
         const runtime = createMxcRuntime(workspace, {
             network: "deny",
+            onUnpermittedPath: "deny",
             readonlyPaths: [],
             readwritePaths: []
         });

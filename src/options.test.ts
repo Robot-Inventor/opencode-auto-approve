@@ -5,6 +5,7 @@ describe("parseSandboxOptions", () => {
     test("uses restrictive defaults when sandbox options are omitted", () => {
         expect(parseSandboxOptions({})).toEqual({
             network: "deny",
+            onUnpermittedPath: "deny",
             readonlyPaths: [],
             readwritePaths: []
         });
@@ -15,12 +16,14 @@ describe("parseSandboxOptions", () => {
             parseSandboxOptions({
                 sandbox: {
                     network: "allow",
+                    onUnpermittedPath: "ask",
                     readonlyPaths: ["readonly"],
                     readwritePaths: ["write"]
                 }
             })
         ).toEqual({
             network: "allow",
+            onUnpermittedPath: "ask",
             readonlyPaths: ["readonly"],
             readwritePaths: ["write"]
         });
@@ -42,6 +45,16 @@ describe("parseSandboxOptions", () => {
                 }
             })
         ).toThrow('sandbox.network must be "allow" or "deny"');
+    });
+
+    test("rejects an invalid onUnpermittedPath mode", () => {
+        expect(() =>
+            parseSandboxOptions({
+                sandbox: {
+                    onUnpermittedPath: "invalid"
+                }
+            })
+        ).toThrow('sandbox.onUnpermittedPath must be "allow", "ask" or "deny"');
     });
 
     test("rejects non-string path entries", () => {

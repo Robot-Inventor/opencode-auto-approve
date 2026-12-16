@@ -211,6 +211,9 @@ const isContained = (parent: string, child: string): boolean => {
     );
 };
 
+const isPathDenied = (policy: SandboxPathPolicy, target: string): boolean =>
+    policy.deniedPaths.some((denied) => isContained(denied, target));
+
 const hasDeniedPathWithin = (policy: SandboxPathPolicy, target: string): boolean =>
     policy.deniedPaths.some((denied) => isContained(target, denied));
 
@@ -223,7 +226,7 @@ interface PathMatch {
 }
 
 const isPathAllowed = (policy: SandboxPathPolicy, target: string, access: PathAccess): boolean => {
-    if (policy.deniedPaths.some((denied) => isContained(denied, target))) return false;
+    if (isPathDenied(policy, target)) return false;
 
     const candidates: PathMatch[] = [
         ...policy.readwritePaths
@@ -255,6 +258,7 @@ export {
     hasAllowedPathWithin,
     hasDeniedPathWithin,
     isPathAllowed,
+    isPathDenied,
     resolveRealPath,
     resolveRequestedPath,
     type SandboxPathPolicy

@@ -3,6 +3,7 @@ import { type } from "arktype";
 const sandboxOptionsSchema = type({
     "+": "reject",
     network: "'deny' | 'allow' = 'deny'",
+    onUnpermittedPath: "'deny' | 'ask' | 'allow' = 'deny'",
     readonlyPaths: "string[] = []",
     readwritePaths: "string[] = []"
 });

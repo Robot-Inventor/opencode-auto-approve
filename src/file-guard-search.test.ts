@@ -74,6 +74,52 @@ describe("file access guard search paths", () => {
     });
 });
 
+describe("file access guard search behavior configuration", () => {
+    test("asks for approval on ordinary search policy violations when configured to ask", async () => {
+        const fixture = createFixture();
+
+        try {
+            const { evaluate, registration } = await setupGuard(fixture.workspace, fixture.policy, "ask");
+            const outside = await evaluate(createSearchEvent("grep", fixture.outsideDirectory));
+            const workspace = await evaluate(createSearchEvent("glob", fixture.workspace));
+
+            expect(outside.effect).toBe("ask");
+            expect(outside.message).toContain("Sandbox approval required: search access");
+            expect(workspace.effect).toBe("deny");
+
+            await registration.dispose();
+        } finally {
+            fixture.cleanup();
+        }
+    });
+
+    test("keeps unresolvable searches and runtime range searches denied when configured to allow", async () => {
+        const fixture = createFixture();
+
+        try {
+            const { evaluate, registration } = await setupGuard(fixture.workspace, fixture.policy, "allow");
+            const outside = await evaluate(createSearchEvent("grep", fixture.outsideDirectory));
+            const deniedDirectory = await evaluate(createSearchEvent("grep", fixture.deniedDirectory));
+            const workspace = await evaluate(createSearchEvent("grep", fixture.workspace));
+            const wildcard = await evaluate(createSearchEvent("grep", path.join(fixture.workspace, "*")));
+            const missing = await evaluate(createSearchEvent("glob", null));
+            const envPrefixed = await evaluate(createSearchEvent("grep", "gpu:/work"));
+
+            expect(outside.effect).toBe("allow");
+            expect(outside.message).toBeUndefined();
+            expect(deniedDirectory.effect).toBe("deny");
+            expect(workspace.effect).toBe("deny");
+            expect(wildcard.effect).toBe("deny");
+            expect(missing.effect).toBe("deny");
+            expect(envPrefixed.effect).toBe("deny");
+
+            await registration.dispose();
+        } finally {
+            fixture.cleanup();
+        }
+    });
+});
+
 describe("file access guard links and special resources", () => {
     test("follows directory links to their final target", async () => {
         const fixture = createFixture();

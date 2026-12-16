@@ -34,6 +34,7 @@ The plugin also registers the `shell_unsandboxed` tool for running commands dire
             "options": {
                 "sandbox": {
                     "network": "deny",
+                    "onUnpermittedPath": "deny",
                     "readwritePaths": [],
                     "readonlyPaths": []
                 }
@@ -44,6 +45,7 @@ The plugin also registers the `shell_unsandboxed` tool for running commands dire
 ```
 
 - `network`: `"deny"` (default) or `"allow"` for outbound network access.
+- `onUnpermittedPath`: `"deny"` (default), `"ask"`, or `"allow"` when a built-in file tool accesses a path outside the sandbox. `"ask"` requests user approval, and `"allow"` defers to OpenCode's normal permission rules. Verification failures, the plugin runtime directory, environment-prefixed resources, and unresolvable or wildcard paths are still denied.
 - `readwritePaths`: additional paths to allow read-write access.
 - `readonlyPaths`: additional paths to allow read-only access.
 

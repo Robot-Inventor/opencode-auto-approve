@@ -109,6 +109,7 @@ describe("MXC runtime configuration", () => {
         const workspace = process.cwd();
         const runtime = createMxcRuntime(workspace, {
             network: "deny",
+            onUnpermittedPath: "deny",
             readonlyPaths: ["readonly-extra"],
             readwritePaths: ["readwrite-extra"]
         });
@@ -141,6 +142,7 @@ describe("MXC runtime configuration", () => {
     windowsOnly("removes the runtime directory on dispose", () => {
         const runtime = createMxcRuntime(process.cwd(), {
             network: "deny",
+            onUnpermittedPath: "deny",
             readonlyPaths: [],
             readwritePaths: []
         });
@@ -163,6 +165,7 @@ describe("MXC runtime configuration", () => {
     windowsOnly("allows outbound network only when configured", () => {
         const runtime = createMxcRuntime(process.cwd(), {
             network: "allow",
+            onUnpermittedPath: "deny",
             readonlyPaths: [],
             readwritePaths: []
         });
@@ -192,6 +195,7 @@ describe("MXC path policy", () => {
 
         const runtime = createMxcRuntime(workspace, {
             network: "deny",
+            onUnpermittedPath: "deny",
             readonlyPaths: [""],
             readwritePaths: []
         });
@@ -222,6 +226,7 @@ describe("MXC file access enforcement", () => {
         const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-auto-approve-test-"));
         const runtime = createMxcRuntime(workspace, {
             network: "deny",
+            onUnpermittedPath: "deny",
             readonlyPaths: [],
             readwritePaths: []
         });
@@ -253,6 +258,7 @@ describe("MXC file access enforcement", () => {
         const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-auto-approve-test-"));
         const runtime = createMxcRuntime(workspace, {
             network: "deny",
+            onUnpermittedPath: "deny",
             readonlyPaths: [],
             readwritePaths: []
         });

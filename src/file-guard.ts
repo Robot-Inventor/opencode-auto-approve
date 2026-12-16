@@ -3,11 +3,13 @@ import {
     hasAllowedPathWithin,
     hasDeniedPathWithin,
     isPathAllowed,
+    isPathDenied,
     resolveRealPath,
     resolveRequestedPath
 } from "./path-policy.js";
 import type { Context } from "@opencode/plugin/promise/plugin";
 import type { PermissionEvaluation } from "@opencode/plugin/promise/permission";
+import type { SandboxOptions } from "./options.js";
 import path from "node:path";
 
 type ResourceAction = "edit" | "external_directory" | "read";
@@ -26,6 +28,18 @@ interface SearchCheck {
     metadata: Record<string, unknown> | undefined;
     policy: SandboxPathPolicy;
     workspace: string;
+}
+
+interface Denial {
+    action: GuardedAction;
+    hard: boolean;
+    target: string;
+}
+
+interface DecisionContext {
+    directory: string;
+    onUnpermittedPath: SandboxOptions["onUnpermittedPath"];
+    policy: SandboxPathPolicy;
 }
 
 const TRAILING_WILDCARD = /[\\/]\*$/u;
@@ -68,59 +82,79 @@ const searchPath = (metadata: Record<string, unknown>): string | null => {
     return typeof value === "string" && value !== "" ? value : DEFAULT_SEARCH_PATH;
 };
 
-const deniedMessage = (action: GuardedAction, target: string): string => {
-    if (action === "edit") return `Blocked by sandbox: write access to ${target} is outside the allowed sandbox paths.`;
+const denialReason = (action: GuardedAction, target: string): string => {
+    if (action === "edit") return `write access to ${target} is outside the allowed sandbox paths.`;
 
-    if (action === "read") return `Blocked by sandbox: read access to ${target} is outside the allowed sandbox paths.`;
+    if (action === "read") return `read access to ${target} is outside the allowed sandbox paths.`;
 
     if (isSearchAction(action)) {
-        return `Blocked by sandbox: search access to ${target} could reach files outside the allowed sandbox paths.`;
+        return `search access to ${target} could reach files outside the allowed sandbox paths.`;
     }
 
-    return `Blocked by sandbox: access to ${target} is outside the allowed sandbox paths.`;
+    return `access to ${target} is outside the allowed sandbox paths.`;
 };
+
+const deniedMessage = (action: GuardedAction, target: string): string =>
+    `Blocked by sandbox: ${denialReason(action, target)}`;
+
+const approvalMessage = (action: GuardedAction, target: string): string =>
+    `Sandbox approval required: ${denialReason(action, target)}`;
 
 const isEnvironmentPrefixed = (value: string): boolean => ENVIRONMENT_PREFIX.test(value);
 
-const deniedResource = ({ action, policy, resource, workspace }: ResourceCheck): string | null => {
+const createDenial = (action: GuardedAction, hard: boolean, target: string): Denial => ({
+    action,
+    hard,
+    target
+});
+
+const deniedResource = ({ action, policy, resource, workspace }: ResourceCheck): Denial | null => {
     if (isSkillUri(resource)) return null;
-    if (isEnvironmentPrefixed(resource)) return deniedMessage(action, resource);
+    if (isEnvironmentPrefixed(resource)) return createDenial(action, true, resource);
 
     if (action === "external_directory") {
         if (resource === UNKNOWN_SHELL_BOUNDARY) return null;
 
         const directory = resolveExternalDirectoryTarget(resource);
 
-        if (directory === null) return deniedMessage(action, resource);
+        if (directory === null) return createDenial(action, true, resource);
 
         const resolved = resolveRealPath(path.resolve(workspace, directory));
+
+        if (isPathDenied(policy, resolved)) return createDenial(action, true, resolved);
+
         const allowed = isPathAllowed(policy, resolved, "read") || hasAllowedPathWithin(policy, resolved);
 
-        return allowed ? null : deniedMessage(action, resolved);
+        return allowed ? null : createDenial(action, false, resolved);
     }
 
     const resolved = resolveRealPath(path.resolve(workspace, resource));
     const access = action === "edit" ? "write" : "read";
 
-    return isPathAllowed(policy, resolved, access) ? null : deniedMessage(action, resolved);
+    if (isPathAllowed(policy, resolved, access)) return null;
+
+    return createDenial(action, isPathDenied(policy, resolved), resolved);
 };
 
-const deniedSearch = ({ action, metadata, policy, workspace }: SearchCheck): string | null => {
-    if (!metadata) return deniedMessage(action, DEFAULT_SEARCH_PATH);
+const deniedSearch = ({ action, metadata, policy, workspace }: SearchCheck): Denial | null => {
+    if (!metadata) return createDenial(action, true, DEFAULT_SEARCH_PATH);
 
     const requested = searchPath(metadata);
 
-    if (requested === null) return deniedMessage(action, DEFAULT_SEARCH_PATH);
-    if (isEnvironmentPrefixed(requested)) return deniedMessage(action, requested);
-    if (SEARCH_WILDCARD.test(requested)) return deniedMessage(action, requested);
+    if (requested === null) return createDenial(action, true, DEFAULT_SEARCH_PATH);
+    if (isEnvironmentPrefixed(requested)) return createDenial(action, true, requested);
+    if (SEARCH_WILDCARD.test(requested)) return createDenial(action, true, requested);
 
     const resolved = resolveRealPath(resolveRequestedPath(requested, workspace));
-    const allowed = isPathAllowed(policy, resolved, "read") && !hasDeniedPathWithin(policy, resolved);
 
-    return allowed ? null : deniedMessage(action, resolved);
+    if (isPathDenied(policy, resolved) || hasDeniedPathWithin(policy, resolved)) {
+        return createDenial(action, true, resolved);
+    }
+
+    return isPathAllowed(policy, resolved, "read") ? null : createDenial(action, false, resolved);
 };
 
-const deniedEvent = (workspace: string, policy: SandboxPathPolicy, event: PermissionEvaluation): string | null => {
+const deniedEvent = (workspace: string, policy: SandboxPathPolicy, event: PermissionEvaluation): Denial | null => {
     if (isSearchAction(event.action)) {
         return deniedSearch({
             action: event.action,
@@ -132,28 +166,51 @@ const deniedEvent = (workspace: string, policy: SandboxPathPolicy, event: Permis
 
     if (!isResourceAction(event.action)) return null;
 
+    let firstDenial: Denial | null = null;
+
     for (const resource of event.resources) {
-        const message = deniedResource({
+        const denial = deniedResource({
             action: event.action,
             policy,
             resource,
             workspace
         });
 
-        if (message !== null) return message;
+        if (denial?.hard) {
+            return denial;
+        }
+
+        if (denial !== null) {
+            firstDenial ??= denial;
+        }
     }
 
-    return null;
+    return firstDenial;
 };
 
-const applyDecision = (event: PermissionEvaluation, directory: string, policy: SandboxPathPolicy): void => {
-    try {
-        const message = deniedEvent(directory, policy, event);
+const applyDecision = (event: PermissionEvaluation, context: DecisionContext): void => {
+    const { directory, onUnpermittedPath, policy } = context;
 
-        if (message !== null) {
+    try {
+        const denial = deniedEvent(directory, policy, event);
+
+        if (denial === null) return;
+
+        const effect = denial.hard ? "deny" : onUnpermittedPath;
+
+        if (effect === "allow") return;
+
+        if (effect === "deny") {
             event.effect = "deny";
-            event.message = message;
+            event.message = deniedMessage(denial.action, denial.target);
+
+            return;
         }
+
+        if (event.effect === "deny") return;
+
+        event.effect = "ask";
+        event.message = approvalMessage(denial.action, denial.target);
     } catch {
         event.effect = "deny";
         event.message = VERIFICATION_FAILED_MESSAGE;
@@ -162,7 +219,8 @@ const applyDecision = (event: PermissionEvaluation, directory: string, policy: S
 
 const registerFileAccessGuard = async (
     ctx: Context,
-    policy: SandboxPathPolicy
+    policy: SandboxPathPolicy,
+    onUnpermittedPath: SandboxOptions["onUnpermittedPath"]
 ): Promise<{ dispose(): Promise<void> }> => {
     const cdRegistration = await ctx.tool.hook("execute.before", (event) => {
         if (event.tool === CD_TOOL) throw new Error(CD_BLOCKED_MESSAGE);
@@ -183,7 +241,11 @@ const registerFileAccessGuard = async (
                         return;
                     }
 
-                    applyDecision(event, directory, policy);
+                    applyDecision(event, {
+                        directory,
+                        onUnpermittedPath,
+                        policy
+                    });
                 },
                 () => {
                     event.effect = "deny";
