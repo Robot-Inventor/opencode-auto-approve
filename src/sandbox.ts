@@ -1,9 +1,9 @@
-import { type HostProcessResult, runHostProcess } from "./host-process.js";
-import { MXC_CONFIG_ENV, MXC_LAUNCH_ENV, createRuntimeDirectory, probeMxc, resolveWxcExecutable } from "./mxc.js";
-import { type SandboxPathPolicy, createSandboxPathPolicy } from "./path-policy.js";
-import { type SandboxPolicies, createPolicies } from "./sandbox-policy.js";
-import { isPowerShell, quoteWindowsArgument, resolveSandboxShell, shellBaseName, shellInvocation } from "./shell.js";
-import type { SandboxOptions } from "./options.js";
+import { type HostProcessResult, runHostProcess } from "./host-process";
+import { MXC_CONFIG_ENV, MXC_LAUNCH_ENV, createRuntimeDirectory, probeMxc, resolveWxcExecutable } from "./mxc";
+import { type SandboxPathPolicy, createSandboxPathPolicy } from "./path-policy";
+import { type SandboxPolicies, createPolicies } from "./sandbox-policy";
+import { isPowerShell, quoteWindowsArgument, resolveSandboxShell, shellBaseName, shellInvocation } from "./shell";
+import type { SandboxOptions } from "./options";
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";

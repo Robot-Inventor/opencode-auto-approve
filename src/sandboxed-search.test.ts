@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
-import type { HostProcessResult } from "./host-process.js";
+import type { HostProcessResult } from "./host-process";
 import fs from "node:fs";
 import path from "node:path";
-import { withSearch } from "./sandboxed-search-test-helpers.js";
+import { withSearch } from "./sandboxed-search-test-helpers";
 
 const windowsOnly = process.platform === "win32" ? test : test.skip;
 const GREP_TOOL = "grep";

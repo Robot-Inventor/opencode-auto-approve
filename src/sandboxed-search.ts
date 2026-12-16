@@ -4,7 +4,7 @@ import {
     collectGlobLine,
     collectGrepLine,
     runRipgrep
-} from "./ripgrep-runner.js";
+} from "./ripgrep-runner";
 import {
     type GlobInput,
     type GrepInput,
@@ -13,10 +13,10 @@ import {
     parseGlobInput,
     parseGrepInput,
     resolveSearchPath
-} from "./search-input.js";
-import { renderGlobEntries, renderGrepMatches } from "./search-render.js";
+} from "./search-input";
+import { renderGlobEntries, renderGrepMatches } from "./search-render";
 import type { Context } from "@opencode/plugin/promise/plugin";
-import type { MxcRuntime } from "./sandbox.js";
+import type { MxcRuntime } from "./sandbox";
 import type { ToolContext } from "@opencode/plugin/promise/tool";
 import path from "node:path";
 

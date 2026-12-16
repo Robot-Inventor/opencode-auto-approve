@@ -1,4 +1,4 @@
-import { MAX_LINE_CHARS, MAX_SUBMATCHES, type SearchEntry, type SearchMatch } from "./search-parse.js";
+import { MAX_LINE_CHARS, MAX_SUBMATCHES, type SearchEntry, type SearchMatch } from "./search-parse";
 import path from "node:path";
 
 const MAX_OUTPUT_BYTES = 51_200;

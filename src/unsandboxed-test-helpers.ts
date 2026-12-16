@@ -1,6 +1,6 @@
 import type { Context } from "@opencode/plugin/promise/plugin";
 import { expect } from "vitest";
-import { registerUnsandboxedShell } from "./unsandboxed.js";
+import { registerUnsandboxedShell } from "./unsandboxed";
 
 interface PermissionInput {
     action?: unknown;

@@ -1,7 +1,7 @@
 import { type ChildProcessByStdio, spawn } from "node:child_process";
 import type { Readable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
-import { killProcessTree } from "./host-command.js";
+import { killProcessTree } from "./host-command";
 
 const MAX_STDERR_LENGTH = 16_384;
 const STRING_START = 0;

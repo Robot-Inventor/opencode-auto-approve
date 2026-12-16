@@ -1,5 +1,5 @@
 import path from "node:path";
-import { resolveRequestedPath } from "./path-policy.js";
+import { resolveRequestedPath } from "./path-policy";
 import { type } from "arktype";
 
 const DEFAULT_SEARCH_LIMIT = 100;

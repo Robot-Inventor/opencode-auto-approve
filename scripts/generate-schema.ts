@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { sandboxOptionsSchema } from "../src/options.js";
+import { sandboxOptionsSchema } from "../src/options";
 
 const JSON_INDENT = 4;
 const schemaPath = new URL("../config.schema.json", import.meta.url);

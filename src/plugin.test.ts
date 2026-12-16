@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "vitest";
 import type { Context } from "@opencode/plugin/promise/plugin";
 import os from "node:os";
 import path from "node:path";
-import plugin from "./index.js";
+import plugin from "./index";
 
 const windowsOnly = process.platform === "win32" ? test : test.skip;
 const originalXdgConfigHome = process.env["XDG_CONFIG_HOME"];

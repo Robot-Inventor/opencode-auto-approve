@@ -4,7 +4,7 @@ import {
     isPathAllowed,
     resolveRealPath,
     resolveRequestedPath
-} from "./path-policy.js";
+} from "./path-policy";
 import { describe, expect, test } from "vitest";
 import fs from "node:fs";
 import os from "node:os";

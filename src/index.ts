@@ -1,10 +1,10 @@
-import { loadSandboxOptions, resolveSandboxConfigDirectory } from "./options.js";
+import { loadSandboxOptions, resolveSandboxConfigDirectory } from "./options";
 import { Plugin } from "@opencode/plugin";
-import { createMxcRuntime } from "./sandbox.js";
-import { registerFileAccessGuard } from "./file-guard.js";
-import { registerSandboxedSearch } from "./sandboxed-search.js";
-import { registerUnsandboxedShell } from "./unsandboxed.js";
-import { resolveHostShell } from "./shell.js";
+import { createMxcRuntime } from "./sandbox";
+import { registerFileAccessGuard } from "./file-guard";
+import { registerSandboxedSearch } from "./sandboxed-search";
+import { registerUnsandboxedShell } from "./unsandboxed";
+import { resolveHostShell } from "./shell";
 
 const disposeRegistrations = async (
     registrations: Array<{ dispose(): Promise<void> } | null>,

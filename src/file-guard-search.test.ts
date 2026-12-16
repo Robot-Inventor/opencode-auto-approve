@@ -1,4 +1,4 @@
-import { createFixture, createSearchEvent, setupGuard } from "./file-guard-test-helpers.js";
+import { createFixture, createSearchEvent, setupGuard } from "./file-guard-test-helpers";
 import { describe, expect, test } from "vitest";
 import path from "node:path";
 

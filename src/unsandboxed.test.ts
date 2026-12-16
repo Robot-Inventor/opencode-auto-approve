@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "vitest";
-import { createHarness } from "./unsandboxed-test-helpers.js";
+import { createHarness } from "./unsandboxed-test-helpers";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
