@@ -1,5 +1,11 @@
 # opencode-auto-approve
 
+## 0.2.1
+
+### Patch Changes
+
+- [#15](https://github.com/Robot-Inventor/opencode-auto-approve/pull/15) [`c8a4351`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/c8a43515b5987831b1a40b81090fd90dbd18863d) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - ci: fix build
+
 ## 0.2.0
 
 ### Minor Changes
