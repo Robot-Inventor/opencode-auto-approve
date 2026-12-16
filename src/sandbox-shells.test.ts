@@ -11,6 +11,17 @@ const windowsOnly = process.platform === "win32" ? test : test.skip;
 const CMD_SHELL = "C:\\Windows\\System32\\cmd.exe";
 const SUCCESS_EXIT_CODE = 0;
 
+const resolvePowerShell = (): string => {
+    const programFiles = process.env["ProgramFiles"] ?? "C:\\Program Files";
+    const pwsh = path.join(programFiles, "PowerShell", "7", "pwsh.exe");
+
+    if (fs.existsSync(pwsh)) return pwsh;
+
+    const systemRoot = process.env["SystemRoot"] ?? "C:\\Windows";
+
+    return path.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+};
+
 interface ShellTestEvent {
     command: string;
     cwd: string;
@@ -75,8 +86,7 @@ describe("MXC shell compatibility", () => {
             readwritePaths: []
         });
 
-        const systemRoot = process.env["SystemRoot"] ?? "C:\\Windows";
-        const powershell = path.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+        const powershell = resolvePowerShell();
 
         try {
             const result = runPrepared(runtime, createEvent(workspace, 'Write-Output "powershell-ok"', powershell));

@@ -70,7 +70,7 @@ const createSearchEvent = (
 };
 
 const createFixture = (): Fixture => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "file-guard-test-"));
+    const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "file-guard-test-")));
     const workspace = path.join(root, "workspace");
     const readonlyDirectory = path.join(root, "readonly");
     const deniedDirectory = path.join(workspace, "runtime");
