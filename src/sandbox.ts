@@ -1,8 +1,8 @@
 import { MXC_CONFIG_ENV, MXC_LAUNCH_ENV, createRuntimeDirectory, probeMxc, resolveWxcExecutable } from "./mxc.js";
+import { type SandboxPathPolicy, createSandboxPathPolicy } from "./path-policy.js";
 import { isPowerShell, quoteWindowsArgument, resolveSandboxShell, shellBaseName, shellInvocation } from "./shell.js";
 import type { SandboxOptions } from "./options.js";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -19,6 +19,7 @@ interface ShellCreateEvent {
 
 interface MxcRuntime {
     dispose(): void;
+    readonly pathPolicy: SandboxPathPolicy;
     prepare(event: ShellCreateEvent): void;
 }
 
@@ -54,42 +55,6 @@ interface PrepareContext {
     workspace: string;
     wxcExecutable: string;
 }
-
-const uniquePaths = (paths: string[]): string[] => {
-    const seen = new Set<string>();
-    const result: string[] = [];
-
-    for (const value of paths) {
-        if (value !== "") {
-            const resolved = path.resolve(value);
-            const key = resolved.toLowerCase();
-
-            if (!seen.has(key)) {
-                seen.add(key);
-                result.push(resolved);
-            }
-        }
-    }
-
-    return result;
-};
-
-const existingPaths = (paths: string[]): string[] => uniquePaths(paths.filter((value) => fs.existsSync(value)));
-
-const readOnlySystemPaths = (): string[] => {
-    const environment = process.env;
-    const pathDirectories = (environment["PATH"] ?? environment["Path"] ?? "").split(path.delimiter);
-    const candidates = [
-        environment["SystemRoot"],
-        environment["WINDIR"],
-        environment["ProgramFiles"],
-        environment["ProgramFiles(x86)"],
-        environment["ProgramData"],
-        ...pathDirectories
-    ].filter((value): value is string => typeof value !== "undefined");
-
-    return existingPaths(candidates);
-};
 
 const hasEnvironmentKey = (env: Record<string, string | undefined>, name: string): boolean =>
     Object.keys(env).some((key) => key.toUpperCase() === name);
@@ -143,22 +108,7 @@ const buildLaunchCommand = (shell: string, wxcExecutable: string, configPath: st
 const buildLaunchEnvironmentValue = (wxcExecutable: string, configPath: string): string =>
     `"${wxcExecutable}" --config "${configPath}"`;
 
-const createPolicies = (workspace: string, runtimeDirectory: string, options: SandboxOptions): SandboxPolicies => {
-    const readwritePaths = uniquePaths([
-        workspace,
-        os.tmpdir(),
-        ...options.readwritePaths.map((value) => path.resolve(workspace, value))
-    ]);
-
-    const readonlyPaths = uniquePaths([
-        ...existingPaths([os.homedir()]),
-        ...readOnlySystemPaths(),
-        ...options.readonlyPaths.map((value) => path.resolve(workspace, value))
-    ]);
-
-    const writableKeys = new Set(readwritePaths.map((value) => value.toLowerCase()));
-    const sanitizedReadonlyPaths = readonlyPaths.filter((value) => !writableKeys.has(value.toLowerCase()));
-    const deniedPaths = uniquePaths([runtimeDirectory]);
+const createPolicies = (pathPolicy: SandboxPathPolicy, options: SandboxOptions): SandboxPolicies => {
     const capabilities = options.network === "allow" ? ["internetClient"] : [];
     const network: NetworkPolicy =
         options.network === "allow"
@@ -181,10 +131,10 @@ const createPolicies = (workspace: string, runtimeDirectory: string, options: Sa
 
     return {
         capabilities,
-        deniedPaths,
+        deniedPaths: pathPolicy.deniedPaths,
         network,
-        readonlyPaths: sanitizedReadonlyPaths,
-        readwritePaths
+        readonlyPaths: pathPolicy.readonlyPaths,
+        readwritePaths: pathPolicy.readwritePaths
     };
 };
 
@@ -257,18 +207,21 @@ const createMxcRuntime = (workspaceInput: string, options: SandboxOptions): MxcR
     const workspace = path.resolve(workspaceInput);
     const runtimeDirectory = createRuntimeDirectory();
     const wxcExecutable = path.join(runtimeDirectory, "wxc-exec.exe");
+    const pathPolicy = ((): SandboxPathPolicy => {
+        try {
+            // The sandbox can write to the workspace, so run a private copy outside it.
+            fs.copyFileSync(resolveWxcExecutable(), wxcExecutable);
+            probeMxc(wxcExecutable);
 
-    try {
-        // The sandbox can write to the workspace, so run a private copy outside it.
-        fs.copyFileSync(resolveWxcExecutable(), wxcExecutable);
-        probeMxc(wxcExecutable);
-    } catch (error) {
-        fs.rmSync(runtimeDirectory, { force: true, recursive: true });
+            return createSandboxPathPolicy(workspace, runtimeDirectory, options);
+        } catch (error) {
+            fs.rmSync(runtimeDirectory, { force: true, recursive: true });
 
-        throw error;
-    }
+            throw error;
+        }
+    })();
 
-    const policies = createPolicies(workspace, runtimeDirectory, options);
+    const policies = createPolicies(pathPolicy, options);
     const prepare = createPrepare({
         policies,
         runtimeDirectory,
@@ -287,6 +240,7 @@ const createMxcRuntime = (workspaceInput: string, options: SandboxOptions): MxcR
 
     return {
         dispose,
+        pathPolicy,
         prepare
     };
 };

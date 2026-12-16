@@ -1,26 +1,25 @@
 import { Plugin } from "@opencode/plugin";
 import { createMxcRuntime } from "./sandbox.js";
 import { parseSandboxOptions } from "./options.js";
+import { registerFileAccessGuard } from "./file-guard.js";
 import { registerUnsandboxedShell } from "./unsandboxed.js";
 import { resolveHostShell } from "./shell.js";
 
 const disposeRegistrations = async (
-    toolRegistration: { dispose(): Promise<void> } | null,
-    shellHook: { dispose(): Promise<void> } | null,
+    registrations: Array<{ dispose(): Promise<void> } | null>,
     runtime: { dispose(): void }
 ): Promise<void> => {
     try {
-        if (toolRegistration !== null) {
-            await toolRegistration.dispose();
-        }
+        const disposals = registrations.flatMap((registration) =>
+            registration === null ? [] : [Promise.resolve().then(() => registration.dispose())]
+        );
+
+        const results = await Promise.allSettled(disposals);
+        const failure = results.find((result) => result.status === "rejected");
+
+        if (failure) throw failure.reason;
     } finally {
-        try {
-            if (shellHook !== null) {
-                await shellHook.dispose();
-            }
-        } finally {
-            runtime.dispose();
-        }
+        runtime.dispose();
     }
 };
 
@@ -34,6 +33,7 @@ export default Plugin.define({
         let observedShell: string | null = null;
         let shellHook: { dispose(): Promise<void> } | null = null;
         let toolRegistration: { dispose(): Promise<void> } | null = null;
+        let fileGuard: { dispose(): Promise<void> } | null = null;
 
         try {
             shellHook = await ctx.shell.hook("create.before", (event) => {
@@ -41,15 +41,16 @@ export default Plugin.define({
                 runtime.prepare(event);
             });
 
+            fileGuard = await registerFileAccessGuard(ctx, runtime.pathPolicy);
             toolRegistration = await registerUnsandboxedShell(ctx, () => observedShell ?? resolveHostShell());
         } catch (error) {
-            await disposeRegistrations(toolRegistration, shellHook, runtime).catch(() => null);
+            await disposeRegistrations([toolRegistration, shellHook, fileGuard], runtime).catch(() => null);
 
             throw error;
         }
 
         return async (): Promise<void> => {
-            await disposeRegistrations(toolRegistration, shellHook, runtime);
+            await disposeRegistrations([toolRegistration, shellHook, fileGuard], runtime);
         };
     }
 });

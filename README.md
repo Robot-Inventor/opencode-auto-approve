@@ -14,6 +14,9 @@ On Windows, the built-in `shell` tool runs commands through [Microsoft eXecution
 
 - The workspace and `%TEMP%` are read-write.
 - `%USERPROFILE%`, system directories, and tool directories on `PATH` are read-only.
+- The built-in `read`, `write`, `edit`, and `patch` tools use the same filesystem policy, resolving symlinks and junctions to their final targets.
+- File tool paths are checked before writes commit. A concurrent process swapping a symlink or junction between the check and the operation is outside what this plugin can prevent.
+- The `cd` tool is rejected while the sandbox is active so relative paths stay relative to the workspace.
 - Network access is denied by default.
 - Environment variables from OpenCode's shell invocation are inherited.
 

@@ -7,8 +7,10 @@ const windowsOnly = process.platform === "win32" ? test : test.skip;
 describe("plugin lifecycle", () => {
     windowsOnly("disposes the shell hook and tool registration on cleanup", async () => {
         let hookDisposed = false;
+        let permissionDisposed = false;
         let toolDisposed = false;
         let toolAdded = false;
+        let toolHookDisposed = false;
 
         const noop = (): Promise<void> => Promise.resolve();
 
@@ -18,7 +20,15 @@ describe("plugin lifecycle", () => {
             },
             options: {},
             permission: {
-                assert: noop
+                assert: noop,
+                hook: (): Promise<{ dispose(): Promise<void> }> =>
+                    Promise.resolve({
+                        dispose: (): Promise<void> => {
+                            permissionDisposed = true;
+
+                            return Promise.resolve();
+                        }
+                    })
             },
             shell: {
                 hook: (): Promise<{ dispose(): Promise<void> }> =>
@@ -31,6 +41,14 @@ describe("plugin lifecycle", () => {
                     })
             },
             tool: {
+                hook: (): Promise<{ dispose(): Promise<void> }> =>
+                    Promise.resolve({
+                        dispose: (): Promise<void> => {
+                            toolHookDisposed = true;
+
+                            return Promise.resolve();
+                        }
+                    }),
                 transform: (
                     callback: (editor: { add(tool: unknown): void }) => void
                 ): Promise<{ dispose(): Promise<void> }> => {
@@ -61,6 +79,8 @@ describe("plugin lifecycle", () => {
 
         expect(toolAdded).toBe(true);
         expect(hookDisposed).toBe(true);
+        expect(permissionDisposed).toBe(true);
         expect(toolDisposed).toBe(true);
+        expect(toolHookDisposed).toBe(true);
     });
 });
