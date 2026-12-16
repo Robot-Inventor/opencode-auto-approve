@@ -98,8 +98,26 @@ const isProcessAlive = (pid: number): boolean => {
     }
 };
 
+const listEntries = (base: string): fs.Dirent[] => {
+    try {
+        return fs.readdirSync(base, { withFileTypes: true });
+    } catch {
+        return [];
+    }
+};
+
+const removeDirectorySafely = (directory: string): boolean => {
+    try {
+        fs.rmSync(directory, { force: true, recursive: true });
+
+        return true;
+    } catch {
+        return false;
+    }
+};
+
 const cleanupStaleRuntimeDirectories = (base: string): void => {
-    const entries = fs.readdirSync(base, { withFileTypes: true });
+    const entries = listEntries(base);
 
     for (const entry of entries) {
         const isRuntimeDirectory = entry.isDirectory() && entry.name.startsWith(RUNTIME_DIRECTORY_PREFIX);
@@ -116,7 +134,7 @@ const cleanupStaleRuntimeDirectories = (base: string): void => {
             const stale = validPid && !active;
 
             if (stale) {
-                fs.rmSync(path.join(base, entry.name), { force: true, recursive: true });
+                removeDirectorySafely(path.join(base, entry.name));
             }
         }
     }

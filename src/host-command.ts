@@ -1,11 +1,14 @@
 import { spawn, spawnSync } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
+import path from "node:path";
 
 const MAX_OUTPUT_LENGTH = 1_000_000;
 const STRING_START = 0;
 const NO_TIMEOUT_MS = 0;
 const SUCCESS_EXIT_CODE = 0;
 const NO_PARTS = 0;
+const SYSTEM_ROOT = process.env["SystemRoot"] ?? "C:\\Windows";
+const TASKKILL_EXECUTABLE = path.join(SYSTEM_ROOT, "System32", "taskkill.exe");
 
 interface CommandResult {
     cancelled: boolean;
@@ -48,7 +51,7 @@ const killProcessTree = (pid: number | undefined): void => {
         return;
     }
 
-    spawnSync("taskkill", ["/pid", String(pid), "/t", "/f"], {
+    spawnSync(TASKKILL_EXECUTABLE, ["/pid", String(pid), "/t", "/f"], {
         stdio: "ignore",
         windowsHide: true
     });

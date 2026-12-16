@@ -126,8 +126,6 @@ const buildCommandLine = (shell: string, command: string): string => {
     return [quoteWindowsArgument(shell), ...args].join(" ");
 };
 
-const quotePosix = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
-
 const quotePowerShell = (value: string): string => `'${value.replaceAll("'", "''")}'`;
 
 const buildLaunchCommand = (shell: string, wxcExecutable: string, configPath: string): string => {
@@ -139,7 +137,7 @@ const buildLaunchCommand = (shell: string, wxcExecutable: string, configPath: st
         return `& ${quotePowerShell(wxcExecutable)} --config ${quotePowerShell(configPath)}; exit $LASTEXITCODE`;
     }
 
-    return `exec ${quotePosix(wxcExecutable)} --config ${quotePosix(configPath)}`;
+    throw new Error(`Unsupported shell for the MXC sandbox: ${shell}`);
 };
 
 const buildLaunchEnvironmentValue = (wxcExecutable: string, configPath: string): string =>
@@ -158,6 +156,8 @@ const createPolicies = (workspace: string, runtimeDirectory: string, options: Sa
         ...options.readonlyPaths.map((value) => path.resolve(workspace, value))
     ]);
 
+    const writableKeys = new Set(readwritePaths.map((value) => value.toLowerCase()));
+    const sanitizedReadonlyPaths = readonlyPaths.filter((value) => !writableKeys.has(value.toLowerCase()));
     const deniedPaths = uniquePaths([runtimeDirectory]);
     const capabilities = options.network === "allow" ? ["internetClient"] : [];
     const network: NetworkPolicy =
@@ -183,7 +183,7 @@ const createPolicies = (workspace: string, runtimeDirectory: string, options: Sa
         capabilities,
         deniedPaths,
         network,
-        readonlyPaths,
+        readonlyPaths: sanitizedReadonlyPaths,
         readwritePaths
     };
 };
@@ -218,6 +218,7 @@ const createPrepare =
                     cwd,
                     env: buildEnvironmentEntries(event.env),
                     inheritDefaultEnv: true,
+                    // OpenCode applies shell timeouts and moves commands to the background.
                     timeout: NO_TIMEOUT_MS
                 },
                 processContainer: {

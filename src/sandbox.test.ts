@@ -183,6 +183,40 @@ describe("MXC runtime configuration", () => {
     });
 });
 
+describe("MXC path policy", () => {
+    windowsOnly("keeps the workspace writable when it is also on PATH", () => {
+        const originalPath = process.env["PATH"];
+        const workspace = process.cwd();
+
+        process.env["PATH"] = `${workspace};${originalPath ?? ""}`;
+
+        const runtime = createMxcRuntime(workspace, {
+            network: "deny",
+            readonlyPaths: [""],
+            readwritePaths: []
+        });
+
+        try {
+            const event = createEvent(workspace);
+
+            runtime.prepare(event);
+
+            const config = readConfig(event.env[MXC_CONFIG_ENV] ?? "");
+
+            expect(config.filesystem.readwritePaths).toContain(path.resolve(workspace));
+            expect(config.filesystem.readonlyPaths).not.toContain(path.resolve(workspace));
+        } finally {
+            if (typeof originalPath === "undefined") {
+                delete process.env["PATH"];
+            } else {
+                process.env["PATH"] = originalPath;
+            }
+
+            runtime.dispose();
+        }
+    });
+});
+
 describe("MXC file access enforcement", () => {
     windowsOnly("allows workspace and temp writes while denying home writes", () => {
         const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-auto-approve-test-"));

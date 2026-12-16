@@ -53,4 +53,14 @@ describe("parseSandboxOptions", () => {
             })
         ).toThrow("sandbox.readwritePaths[1] must be a string");
     });
+
+    test("rejects unknown option keys", () => {
+        expect(() =>
+            parseSandboxOptions({
+                sandbox: {
+                    readWritePaths: ["typo"]
+                }
+            })
+        ).toThrow("sandbox.readWritePaths must be removed");
+    });
 });

@@ -17,6 +17,8 @@ On Windows, the built-in `shell` tool runs commands through [Microsoft eXecution
 - Network access is denied by default.
 - Environment variables from OpenCode's shell invocation are inherited.
 
+Supported sandbox shells are `cmd.exe` and PowerShell. Git Bash/MSYS shells cannot initialize inside the MXC process container and are rejected with an explicit error.
+
 The plugin also registers the `shell_unsandboxed` tool for running commands directly on the host. Each call requires user permission (`shell_unsandboxed`).
 
 ## Configuration

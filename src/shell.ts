@@ -6,6 +6,7 @@ const BACKSLASH_INCREMENT = 1;
 const BACKSLASH_ESCAPE_MULTIPLIER = 2;
 const QUOTE_ESCAPE_EXTRA = 1;
 const WINDOWS_APPS_DIRECTORY = "windowsapps";
+const SUPPORTED_SANDBOX_SHELLS = ["cmd", "powershell", "pwsh"] as const;
 
 const isAccessDenied = (error: unknown): boolean =>
     typeof error === "object" && error !== null && "code" in error && error.code === "EACCES";
@@ -35,8 +36,6 @@ const isPowerShell = (shell: string): boolean => {
 
 const shellArgs = (shell: string, command: string): string[] => {
     const name = shellBaseName(shell);
-
-    if (name === "cmd") return ["/c", command];
 
     if (isPowerShell(shell)) return ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command];
 
@@ -98,9 +97,14 @@ const findOnPath = (executable: string, skipPackagedApps = false): string | null
 };
 
 const resolveSandboxShell = (shell: string): string => {
-    if (!isPackagedAppPath(shell)) return shell;
-
     const name = shellBaseName(shell);
+    const supported = SUPPORTED_SANDBOX_SHELLS.some((candidate) => candidate === name);
+
+    if (!supported) {
+        throw new Error(`Unsupported shell for the MXC sandbox: ${shell}. Only cmd.exe and PowerShell are supported.`);
+    }
+
+    if (!isPackagedAppPath(shell)) return shell;
 
     if (name === "pwsh") {
         const { ProgramFiles } = process.env;

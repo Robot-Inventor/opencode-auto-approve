@@ -42,4 +42,10 @@ describe("shell helpers", () => {
         expect(resolved.toLowerCase().split("\\")).not.toContain("windowsapps");
         expect(resolveHostShell()).toBeString();
     });
+
+    windowsOnly("rejects unsupported sandbox shells", () => {
+        expect(() => resolveSandboxShell("C:\\Program Files\\Git\\bin\\bash.exe")).toThrow(
+            "Unsupported shell for the MXC sandbox"
+        );
+    });
 });
