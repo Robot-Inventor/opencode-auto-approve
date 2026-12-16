@@ -1,5 +1,5 @@
-import { type MxcRuntime, createMxcRuntime } from "./sandbox.js";
-import { SUCCESS_EXIT_CODE, createEvent, runPrepared } from "./sandbox-test-helpers.js";
+import { type MxcRuntime, createMxcRuntime } from "./sandbox";
+import { SUCCESS_EXIT_CODE, createEvent, runPrepared } from "./sandbox-test-helpers";
 import { describe, expect, test } from "vitest";
 import fs from "node:fs";
 import os from "node:os";

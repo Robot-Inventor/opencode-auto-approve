@@ -1,6 +1,6 @@
-import { createEvent, createFixture, setupGuard } from "./file-guard-test-helpers.js";
+import { createEvent, createFixture, setupGuard } from "./file-guard-test-helpers";
 import { describe, expect, test } from "vitest";
-import type { SandboxPathPolicy } from "./path-policy.js";
+import type { SandboxPathPolicy } from "./path-policy";
 import path from "node:path";
 
 describe("file access guard scopes", () => {

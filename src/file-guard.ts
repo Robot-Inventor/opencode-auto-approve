@@ -5,10 +5,10 @@ import {
     isPathDenied,
     isPathWriteProtected,
     resolveRealPath
-} from "./path-policy.js";
+} from "./path-policy";
 import type { Context } from "@opencode/plugin/promise/plugin";
 import type { PermissionEvaluation } from "@opencode/plugin/promise/permission";
-import type { SandboxOptions } from "./options.js";
+import type { SandboxOptions } from "./options";
 import path from "node:path";
 
 type ResourceAction = "edit" | "external_directory" | "read";

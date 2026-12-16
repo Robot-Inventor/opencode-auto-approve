@@ -1,6 +1,6 @@
-import { type CommandResult, formatCommandResult, startHostCommand } from "./host-command.js";
+import { type CommandResult, formatCommandResult, startHostCommand } from "./host-command";
 import { afterAll, describe, expect, test } from "vitest";
-import { createShellOutput } from "./host-command-output.js";
+import { createShellOutput } from "./host-command-output";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

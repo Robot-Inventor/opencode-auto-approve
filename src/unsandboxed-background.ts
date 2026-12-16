@@ -1,5 +1,5 @@
-import { type CommandResult, type HostCommandHandle, formatCommandResult } from "./host-command.js";
-import { removeCommandOutput } from "./host-command-output.js";
+import { type CommandResult, type HostCommandHandle, formatCommandResult } from "./host-command";
+import { removeCommandOutput } from "./host-command-output";
 
 const MILLISECONDS_PER_SECOND = 1000;
 

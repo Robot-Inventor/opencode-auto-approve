@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { type CommandOutputWriter, openCommandOutput, removeCommandOutput } from "./host-command-output.js";
+import { type CommandOutputWriter, openCommandOutput, removeCommandOutput } from "./host-command-output";
 import path from "node:path";
-import { readCommandOutput } from "./host-command-preview.js";
+import { readCommandOutput } from "./host-command-preview";
 
 const SUCCESS_EXIT_CODE = 0;
 const SYSTEM_ROOT = process.env["SystemRoot"] ?? "C:\\Windows";

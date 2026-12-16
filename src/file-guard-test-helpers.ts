@@ -1,10 +1,10 @@
 import type { Context } from "@opencode/plugin/promise/plugin";
-import type { SandboxOptions } from "./options.js";
-import type { SandboxPathPolicy } from "./path-policy.js";
+import type { SandboxOptions } from "./options";
+import type { SandboxPathPolicy } from "./path-policy";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { registerFileAccessGuard } from "./file-guard.js";
+import { registerFileAccessGuard } from "./file-guard";
 
 interface GuardEvent {
     action: string;

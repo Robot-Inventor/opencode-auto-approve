@@ -1,9 +1,9 @@
-import { type MxcRuntime, createMxcRuntime } from "./sandbox.js";
+import { type MxcRuntime, createMxcRuntime } from "./sandbox";
 import type { Context } from "@opencode/plugin/promise/plugin";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { registerSandboxedSearch } from "./sandboxed-search.js";
+import { registerSandboxedSearch } from "./sandboxed-search";
 
 const GREP_TOOL = "grep";
 const GLOB_TOOL = "glob";

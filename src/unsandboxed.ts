@@ -5,19 +5,19 @@ import {
     backgroundToolResult,
     createBackgroundCommandManager,
     foregroundToolResult
-} from "./unsandboxed-background.js";
-import { CANCELLED_RESULT, type HostCommandHandle, startHostCommand } from "./host-command.js";
+} from "./unsandboxed-background";
+import { CANCELLED_RESULT, type HostCommandHandle, startHostCommand } from "./host-command";
 import {
     COMMAND_OUTPUT_CLEANUP_INTERVAL_MS,
     cleanupStaleCommandOutputs,
     createShellOutput,
     removeCommandOutput
-} from "./host-command-output.js";
-import { DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, NO_TIMEOUT_MS, parseInput, resolveTimeout } from "./unsandboxed-input.js";
+} from "./host-command-output";
+import { DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, NO_TIMEOUT_MS, parseInput, resolveTimeout } from "./unsandboxed-input";
 import type { Context } from "@opencode/plugin/promise/plugin";
 import type { ToolContext } from "@opencode/plugin/promise/tool";
 import path from "node:path";
-import { shellInvocation } from "./shell.js";
+import { shellInvocation } from "./shell";
 
 const TOOL_DESCRIPTION =
     "Execute a shell command directly on the host outside the sandbox. Use this only when the command cannot run inside the sandbox. The user must approve the request. Commands still running after their timeout move to the background. Background commands return immediately, and you will be notified when they complete.";

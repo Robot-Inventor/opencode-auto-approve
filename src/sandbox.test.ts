@@ -1,13 +1,7 @@
-import {
-    CMD_SHELL,
-    SUCCESS_EXIT_CODE,
-    TEST_CONFIG_DIRECTORY,
-    createEvent,
-    runPrepared
-} from "./sandbox-test-helpers.js";
-import { MXC_CONFIG_ENV, MXC_LAUNCH_ENV } from "./mxc.js";
+import { CMD_SHELL, SUCCESS_EXIT_CODE, TEST_CONFIG_DIRECTORY, createEvent, runPrepared } from "./sandbox-test-helpers";
+import { MXC_CONFIG_ENV, MXC_LAUNCH_ENV } from "./mxc";
 import { describe, expect, test } from "vitest";
-import { createMxcRuntime } from "./sandbox.js";
+import { createMxcRuntime } from "./sandbox";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

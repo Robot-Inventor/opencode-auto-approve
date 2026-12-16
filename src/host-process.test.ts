@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import os from "node:os";
 import path from "node:path";
-import { runHostProcess } from "./host-process.js";
+import { runHostProcess } from "./host-process";
 
 const windowsOnly = process.platform === "win32" ? test : test.skip;
 const CMD = process.env["ComSpec"] ?? "cmd.exe";

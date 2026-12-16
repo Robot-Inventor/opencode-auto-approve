@@ -1,6 +1,6 @@
 import os from "node:os";
 import path from "node:path";
-import { shellInvocation } from "./shell.js";
+import { shellInvocation } from "./shell";
 import { spawnSync } from "node:child_process";
 
 const CMD_SHELL = "C:\\Windows\\System32\\cmd.exe";

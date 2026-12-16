@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "vitest";
-import { loadSandboxOptions, resolveSandboxConfigDirectory, sandboxOptionsSchema } from "./options.js";
+import { loadSandboxOptions, resolveSandboxConfigDirectory, sandboxOptionsSchema } from "./options";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

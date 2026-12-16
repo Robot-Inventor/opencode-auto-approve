@@ -1,8 +1,8 @@
-import { type SearchEntry, type SearchMatch, normalizePath, parseGrepMatch } from "./search-parse.js";
-import type { HostProcessResult } from "./host-process.js";
-import type { MxcRuntime } from "./sandbox.js";
+import { type SearchEntry, type SearchMatch, normalizePath, parseGrepMatch } from "./search-parse";
+import type { HostProcessResult } from "./host-process";
+import type { MxcRuntime } from "./sandbox";
 import path from "node:path";
-import { resolveRipgrepExecutable } from "./shell.js";
+import { resolveRipgrepExecutable } from "./shell";
 
 const SEARCH_TIMEOUT_MS = 30_000;
 const MILLISECONDS_PER_SECOND = 1000;

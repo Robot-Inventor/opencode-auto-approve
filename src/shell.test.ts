@@ -5,7 +5,7 @@ import {
     resolveRipgrepExecutable,
     resolveSandboxShell,
     shellInvocation
-} from "./shell.js";
+} from "./shell";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

@@ -4,7 +4,7 @@ import {
     expectBackgroundStart,
     expectCompletedNotification,
     expectEscapedCommandNotification
-} from "./unsandboxed-test-helpers.js";
+} from "./unsandboxed-test-helpers";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

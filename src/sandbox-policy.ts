@@ -1,5 +1,5 @@
-import type { SandboxOptions } from "./options.js";
-import type { SandboxPathPolicy } from "./path-policy.js";
+import type { SandboxOptions } from "./options";
+import type { SandboxPathPolicy } from "./path-policy";
 
 type NetworkPolicy =
     | {
