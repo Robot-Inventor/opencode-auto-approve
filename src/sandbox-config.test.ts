@@ -110,21 +110,22 @@ describe("MXC sandbox config protection", () => {
         }
     });
 
-    windowsOnly("protects a sandbox config directory that does not exist yet", () => {
+    windowsOnly("protects a sandbox config directory that does not exist at setup", () => {
         const fixture = createConfigFixture(false);
         const runtime = createProtectedRuntime(fixture);
 
         try {
             const allowed = runPrepared(runtime, createEvent(fixture.workspace, `echo ok> "${fixture.workspaceFile}"`));
-            const mkdir = runPrepared(runtime, createEvent(fixture.workspace, `mkdir "${fixture.configDirectory}"`));
             const write = runPrepared(runtime, createEvent(fixture.workspace, `echo changed> "${fixture.configFile}"`));
+            const remove = runPrepared(runtime, createEvent(fixture.workspace, `rd "${fixture.configDirectory}"`));
 
             expect(allowed.status).toBe(SUCCESS_EXIT_CODE);
             expect(fs.existsSync(fixture.workspaceFile)).toBe(true);
-            expect(mkdir.status).not.toBe(SUCCESS_EXIT_CODE);
-            expect(fs.existsSync(fixture.configDirectory)).toBe(false);
             expect(write.status).not.toBe(SUCCESS_EXIT_CODE);
             expect(fs.existsSync(fixture.configFile)).toBe(false);
+            expect(remove.status).not.toBe(SUCCESS_EXIT_CODE);
+            expect(fs.existsSync(fixture.configDirectory)).toBe(true);
+            expect(fs.readdirSync(fixture.configDirectory)).toEqual([]);
         } finally {
             runtime.dispose();
             fixture.cleanup();

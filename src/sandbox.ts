@@ -215,6 +215,7 @@ const createMxcRuntime = (workspaceInput: string, options: SandboxOptions, confi
             // The sandbox can write to the workspace, so run a private copy outside it.
             fs.copyFileSync(resolveWxcExecutable(), wxcExecutable);
             probeMxc(wxcExecutable);
+            fs.mkdirSync(configDirectory, { recursive: true });
 
             return createSandboxPathPolicy(workspace, options, { configDirectory, runtimeDirectory });
         } catch (error) {
