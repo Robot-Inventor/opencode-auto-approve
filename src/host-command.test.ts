@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { formatCommandResult, runHostCommand } from "./host-command.js";
 import fs from "node:fs";
 import os from "node:os";

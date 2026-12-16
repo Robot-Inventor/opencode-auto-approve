@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { MXC_CONFIG_ENV } from "./mxc.js";
 import { createMxcRuntime } from "./sandbox.js";
 import fs from "node:fs";

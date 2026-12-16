@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import type { Context } from "@opencode/plugin/promise/plugin";
 import { registerUnsandboxedShell } from "./unsandboxed.js";
 
