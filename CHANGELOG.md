@@ -1,5 +1,11 @@
 # opencode-auto-approve
 
+## 0.2.0
+
+### Minor Changes
+
+- [#12](https://github.com/Robot-Inventor/opencode-auto-approve/pull/12) [`dff7099`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/dff7099e5e4d7f7219278f6f23d0d028ede76d22) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - feat: support background execution for `shell_unsandboxed`
+
 ## 0.1.0
 
 ### Minor Changes
