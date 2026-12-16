@@ -11,6 +11,7 @@ describe("plugin lifecycle", () => {
         let toolDisposed = false;
         let toolAdded = false;
         let toolHookDisposed = false;
+        const updatedTools: string[] = [];
 
         const noop = (): Promise<void> => Promise.resolve();
 
@@ -50,11 +51,17 @@ describe("plugin lifecycle", () => {
                         }
                     }),
                 transform: (
-                    callback: (editor: { add(tool: unknown): void }) => void
+                    callback: (editor: {
+                        add(tool: unknown): void;
+                        update(id: string, update: (tool: unknown) => void): void;
+                    }) => void
                 ): Promise<{ dispose(): Promise<void> }> => {
                     callback({
                         add: (): void => {
                             toolAdded = true;
+                        },
+                        update: (id: string): void => {
+                            updatedTools.push(id);
                         }
                     });
 
@@ -78,6 +85,7 @@ describe("plugin lifecycle", () => {
         }
 
         expect(toolAdded).toBe(true);
+        expect(updatedTools).toEqual(expect.arrayContaining(["grep", "glob"]));
         expect(hookDisposed).toBe(true);
         expect(permissionDisposed).toBe(true);
         expect(toolDisposed).toBe(true);

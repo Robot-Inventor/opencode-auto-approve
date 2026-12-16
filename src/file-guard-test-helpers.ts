@@ -5,7 +5,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { registerFileAccessGuard } from "./file-guard.js";
-import { test } from "vitest";
 
 interface GuardEvent {
     action: string;
@@ -43,8 +42,6 @@ interface ListenerHolder {
     tool: ((event: ToolBeforeEvent) => void) | null;
 }
 
-const windowsOnly = process.platform === "win32" ? test : test.skip;
-
 const createEvent = (action: string, resources: string[], effect: GuardEvent["effect"] = "allow"): GuardEvent => ({
     action,
     effect,
@@ -70,10 +67,6 @@ const createSearchEvent = (
         resources: ["*"],
         sessionID: "ses_test"
     };
-};
-
-const createDirectoryLink = (target: string, linkPath: string): void => {
-    fs.symlinkSync(target, linkPath, process.platform === "win32" ? "junction" : "dir");
 };
 
 const createFixture = (): Fixture => {
@@ -186,4 +179,4 @@ const setupGuard = async (
     };
 };
 
-export { createDirectoryLink, createEvent, createFixture, createSearchEvent, setupGuard, windowsOnly };
+export { createEvent, createFixture, createSearchEvent, setupGuard };

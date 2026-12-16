@@ -1,5 +1,7 @@
+import { type HostProcessResult, runHostProcess } from "./host-process.js";
 import { MXC_CONFIG_ENV, MXC_LAUNCH_ENV, createRuntimeDirectory, probeMxc, resolveWxcExecutable } from "./mxc.js";
 import { type SandboxPathPolicy, createSandboxPathPolicy } from "./path-policy.js";
+import { type SandboxPolicies, createPolicies } from "./sandbox-policy.js";
 import { isPowerShell, quoteWindowsArgument, resolveSandboxShell, shellBaseName, shellInvocation } from "./shell.js";
 import type { SandboxOptions } from "./options.js";
 import fs from "node:fs";
@@ -17,36 +19,20 @@ interface ShellCreateEvent {
     env: Record<string, string | undefined>;
 }
 
+interface SandboxCommandInput {
+    args: string[];
+    cwd: string;
+    executable: string;
+    onStdoutLine?: (line: string) => boolean;
+    signal: AbortSignal;
+    timeoutMs: number;
+}
+
 interface MxcRuntime {
     dispose(): void;
     readonly pathPolicy: SandboxPathPolicy;
     prepare(event: ShellCreateEvent): void;
-}
-
-type NetworkPolicy =
-    | {
-          egress: {
-              default: "allow";
-          };
-          ingress: {
-              default: "deny";
-          };
-      }
-    | {
-          egress: {
-              default: "deny";
-          };
-          ingress: {
-              default: "deny";
-          };
-      };
-
-interface SandboxPolicies {
-    capabilities: string[];
-    deniedPaths: string[];
-    network: NetworkPolicy;
-    readonlyPaths: string[];
-    readwritePaths: string[];
+    run(input: SandboxCommandInput): Promise<HostProcessResult>;
 }
 
 interface PrepareContext {
@@ -54,6 +40,13 @@ interface PrepareContext {
     runtimeDirectory: string;
     workspace: string;
     wxcExecutable: string;
+}
+
+interface JobConfigInput {
+    commandLine: string;
+    cwd: string;
+    env: string[];
+    policies: SandboxPolicies;
 }
 
 const hasEnvironmentKey = (env: Record<string, string | undefined>, name: string): boolean =>
@@ -108,39 +101,78 @@ const buildLaunchCommand = (shell: string, wxcExecutable: string, configPath: st
 const buildLaunchEnvironmentValue = (wxcExecutable: string, configPath: string): string =>
     `"${wxcExecutable}" --config "${configPath}"`;
 
-const createPolicies = (pathPolicy: SandboxPathPolicy, options: SandboxOptions): SandboxPolicies => {
-    const capabilities = options.network === "allow" ? ["internetClient"] : [];
-    const network: NetworkPolicy =
-        options.network === "allow"
-            ? {
-                  egress: {
-                      default: "allow"
-                  },
-                  ingress: {
-                      default: "deny"
-                  }
-              }
-            : {
-                  egress: {
-                      default: "deny"
-                  },
-                  ingress: {
-                      default: "deny"
-                  }
-              };
-
-    return {
-        capabilities,
-        deniedPaths: pathPolicy.deniedPaths,
-        network,
-        readonlyPaths: pathPolicy.readonlyPaths,
-        readwritePaths: pathPolicy.readwritePaths
-    };
-};
-
 const removeJobFile = (configPath: string): void => {
     fs.rmSync(configPath, { force: true });
 };
+
+const createJobConfig = ({ commandLine, cwd, env, policies }: JobConfigInput): Record<string, unknown> => ({
+    containment: "processcontainer",
+    filesystem: {
+        deniedPaths: policies.deniedPaths,
+        readonlyPaths: policies.readonlyPaths,
+        readwritePaths: policies.readwritePaths
+    },
+    lifecycle: {
+        destroyOnExit: true
+    },
+    network: policies.network,
+    process: {
+        commandLine,
+        cwd,
+        env,
+        inheritDefaultEnv: true,
+        timeout: NO_TIMEOUT_MS
+    },
+    processContainer: {
+        capabilities: policies.capabilities,
+        ui: {
+            desktopSystemControl: false,
+            ime: false,
+            isolation: "container",
+            systemSettings: "none"
+        }
+    },
+    ui: {
+        clipboard: "none",
+        disable: false,
+        injection: false
+    },
+    version: MXC_VERSION
+});
+
+const createRun =
+    (context: PrepareContext): MxcRuntime["run"] =>
+    async (input) => {
+        const configPath = path.join(context.runtimeDirectory, `job-${randomUUID()}.json`);
+        const commandLine = [quoteWindowsArgument(input.executable), ...input.args.map(quoteWindowsArgument)].join(" ");
+
+        const config = createJobConfig({
+            commandLine,
+            cwd: path.resolve(context.workspace, input.cwd),
+            env: buildEnvironmentEntries(process.env),
+            policies: context.policies
+        });
+
+        try {
+            fs.writeFileSync(configPath, JSON.stringify(config), "utf8");
+
+            return await runHostProcess({
+                args: ["--config", configPath],
+                command: context.wxcExecutable,
+                cwd: context.workspace,
+                env: process.env,
+                signal: input.signal,
+                timeoutMs: input.timeoutMs,
+                ...(typeof input.onStdoutLine === "undefined"
+                    ? {}
+                    : {
+                          onStdoutLine: input.onStdoutLine
+                      })
+            });
+        } finally {
+            removeJobFile(configPath);
+        }
+    };
 
 const createPrepare =
     (context: PrepareContext): ((event: ShellCreateEvent) => void) =>
@@ -152,41 +184,12 @@ const createPrepare =
             const cwd = path.resolve(context.workspace, event.cwd);
             const commandShell = resolveSandboxShell(event.shell);
             const commandLine = buildCommandLine(commandShell, event.command);
-            const config = {
-                containment: "processcontainer",
-                filesystem: {
-                    deniedPaths: context.policies.deniedPaths,
-                    readonlyPaths: context.policies.readonlyPaths,
-                    readwritePaths: context.policies.readwritePaths
-                },
-                lifecycle: {
-                    destroyOnExit: true
-                },
-                network: context.policies.network,
-                process: {
-                    commandLine,
-                    cwd,
-                    env: buildEnvironmentEntries(event.env),
-                    inheritDefaultEnv: true,
-                    // OpenCode applies shell timeouts and moves commands to the background.
-                    timeout: NO_TIMEOUT_MS
-                },
-                processContainer: {
-                    capabilities: context.policies.capabilities,
-                    ui: {
-                        desktopSystemControl: false,
-                        ime: false,
-                        isolation: "container",
-                        systemSettings: "none"
-                    }
-                },
-                ui: {
-                    clipboard: "none",
-                    disable: false,
-                    injection: false
-                },
-                version: MXC_VERSION
-            } as const;
+            const config = createJobConfig({
+                commandLine,
+                cwd,
+                env: buildEnvironmentEntries(event.env),
+                policies: context.policies
+            });
 
             fs.writeFileSync(configPath, JSON.stringify(config), "utf8");
             event.env[MXC_CONFIG_ENV] = configPath;
@@ -222,12 +225,15 @@ const createMxcRuntime = (workspaceInput: string, options: SandboxOptions): MxcR
     })();
 
     const policies = createPolicies(pathPolicy, options);
-    const prepare = createPrepare({
+    const context: PrepareContext = {
         policies,
         runtimeDirectory,
         workspace,
         wxcExecutable
-    });
+    };
+
+    const prepare = createPrepare(context);
+    const run = createRun(context);
 
     let disposed = false;
 
@@ -241,8 +247,9 @@ const createMxcRuntime = (workspaceInput: string, options: SandboxOptions): MxcR
     return {
         dispose,
         pathPolicy,
-        prepare
+        prepare,
+        run
     };
 };
 
-export { createMxcRuntime };
+export { createMxcRuntime, type MxcRuntime };

@@ -214,9 +214,6 @@ const isContained = (parent: string, child: string): boolean => {
 const isPathDenied = (policy: SandboxPathPolicy, target: string): boolean =>
     policy.deniedPaths.some((denied) => isContained(denied, target));
 
-const hasDeniedPathWithin = (policy: SandboxPathPolicy, target: string): boolean =>
-    policy.deniedPaths.some((denied) => isContained(target, denied));
-
 const hasAllowedPathWithin = (policy: SandboxPathPolicy, target: string): boolean =>
     [...policy.readwritePaths, ...policy.readonlyPaths].some((allowed) => isContained(target, allowed));
 
@@ -256,7 +253,6 @@ const isPathAllowed = (policy: SandboxPathPolicy, target: string, access: PathAc
 export {
     createSandboxPathPolicy,
     hasAllowedPathWithin,
-    hasDeniedPathWithin,
     isPathAllowed,
     isPathDenied,
     resolveRealPath,

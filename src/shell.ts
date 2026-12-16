@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 const NO_BACKSLASHES = 0;
@@ -7,6 +8,8 @@ const BACKSLASH_ESCAPE_MULTIPLIER = 2;
 const QUOTE_ESCAPE_EXTRA = 1;
 const WINDOWS_APPS_DIRECTORY = "windowsapps";
 const SUPPORTED_SANDBOX_SHELLS = ["cmd", "powershell", "pwsh"] as const;
+const CACHED_RIPGREP_DIRECTORY = /^\d+\.\d+\.\d+(?:-[0-9a-f]{16})?$/u;
+const CACHED_RIPGREP_NAME = "rg.exe";
 
 const isAccessDenied = (error: unknown): boolean =>
     typeof error === "object" && error !== null && "code" in error && error.code === "EACCES";
@@ -150,6 +153,73 @@ const resolveExecutable = (file: string): string | null => {
     return findOnPath(file) ?? findOnPath(`${file}.exe`);
 };
 
+const readCachedEntries = (directory: string): fs.Dirent[] | null => {
+    try {
+        return fs.readdirSync(directory, { withFileTypes: true });
+    } catch {
+        return null;
+    }
+};
+
+const cachedRipgrepCandidate = (root: string, entry: fs.Dirent): { mtimeMs: number; path: string } | null => {
+    const isCachedVersion = entry.isDirectory() && CACHED_RIPGREP_DIRECTORY.test(entry.name);
+
+    if (!isCachedVersion) return null;
+
+    const candidate = path.join(root, entry.name, CACHED_RIPGREP_NAME);
+
+    try {
+        const stats = fs.statSync(candidate);
+
+        return stats.isFile()
+            ? {
+                  mtimeMs: stats.mtimeMs,
+                  path: candidate
+              }
+            : null;
+    } catch {
+        return null;
+    }
+};
+
+const findCachedRipgrep = (): string | null => {
+    const cacheHome = process.env["XDG_CACHE_HOME"] ?? path.join(os.homedir(), ".cache");
+    const root = path.join(cacheHome, "opencode", "bin", "ripgrep");
+    const entries = readCachedEntries(root);
+
+    if (entries === null) return null;
+
+    const candidates = entries.flatMap((entry) => {
+        const candidate = cachedRipgrepCandidate(root, entry);
+
+        return candidate === null ? [] : [candidate];
+    });
+
+    candidates.sort((left, right) => right.mtimeMs - left.mtimeMs);
+
+    return candidates[0]?.path ?? null;
+};
+
+const resolveRipgrepExecutable = (): string => {
+    const configured = process.env["OPENCODE_RIPGREP_PATH"];
+
+    if (typeof configured === "string" && configured !== "") {
+        const candidate = path.resolve(configured);
+
+        if (isFile(candidate)) return candidate;
+    }
+
+    const fromPath = findOnPath("rg.exe");
+
+    if (fromPath !== null) return fromPath;
+
+    const cached = findCachedRipgrep();
+
+    if (cached !== null) return cached;
+
+    throw new Error("ripgrep executable (rg.exe) was not found on PATH, OPENCODE_RIPGREP_PATH, or the OpenCode cache.");
+};
+
 const resolveHostShell = (): string => {
     const configured = process.env["SHELL"];
 
@@ -173,4 +243,12 @@ const resolveHostShell = (): string => {
     );
 };
 
-export { isPowerShell, quoteWindowsArgument, resolveHostShell, resolveSandboxShell, shellBaseName, shellInvocation };
+export {
+    isPowerShell,
+    quoteWindowsArgument,
+    resolveHostShell,
+    resolveRipgrepExecutable,
+    resolveSandboxShell,
+    shellBaseName,
+    shellInvocation
+};
