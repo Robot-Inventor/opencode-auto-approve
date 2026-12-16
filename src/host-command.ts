@@ -1,12 +1,9 @@
-import { spawn, spawnSync } from "node:child_process";
-import { StringDecoder } from "node:string_decoder";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { type CommandOutputWriter, openCommandOutput, removeCommandOutput } from "./host-command-output.js";
 import path from "node:path";
+import { readCommandOutput } from "./host-command-preview.js";
 
-const MAX_OUTPUT_LENGTH = 1_000_000;
-const STRING_START = 0;
-const NO_TIMEOUT_MS = 0;
 const SUCCESS_EXIT_CODE = 0;
-const NO_PARTS = 0;
 const SYSTEM_ROOT = process.env["SystemRoot"] ?? "C:\\Windows";
 const TASKKILL_EXECUTABLE = path.join(SYSTEM_ROOT, "System32", "taskkill.exe");
 
@@ -19,14 +16,34 @@ interface CommandResult {
     truncated: boolean;
 }
 
-interface RunCommandOptions {
+interface HostCommandOptions {
     args: string[];
     cwd: string;
     env: NodeJS.ProcessEnv;
     shell: string;
-    signal: AbortSignal;
-    timeoutMs: number;
     windowsVerbatimArguments: boolean;
+}
+
+interface StartHostCommandOptions extends HostCommandOptions {
+    outputPath: string;
+    signal?: AbortSignal | null;
+}
+
+interface HostCommandHandle {
+    readonly outputPath: string;
+    readonly pid: number | null;
+    readonly result: Promise<CommandResult>;
+    detachSignal(): void;
+    kill(): void;
+    timeout(): void;
+}
+
+interface CommandState {
+    abortListener: (() => void) | null;
+    cancelled: boolean;
+    settled: boolean;
+    signal: AbortSignal | null;
+    timedOut: boolean;
 }
 
 const CANCELLED_RESULT = {
@@ -38,7 +55,7 @@ const CANCELLED_RESULT = {
     truncated: false
 } as const satisfies CommandResult;
 
-const killProcessTree = (pid: number | undefined): void => {
+const killProcessTree = (pid?: number): void => {
     if (typeof pid === "undefined") return;
 
     if (process.platform !== "win32") {
@@ -57,100 +74,178 @@ const killProcessTree = (pid: number | undefined): void => {
     });
 };
 
-const runHostCommand = (options: RunCommandOptions): Promise<CommandResult> => {
-    if (options.signal.aborted) {
-        return Promise.resolve(CANCELLED_RESULT);
-    }
-
-    return new Promise((resolve, reject) => {
-        const child = spawn(options.shell, options.args, {
+const spawnCommand = (options: StartHostCommandOptions, writer: CommandOutputWriter): ChildProcess => {
+    try {
+        return spawn(options.shell, options.args, {
             cwd: options.cwd,
             env: options.env,
             stdio: ["ignore", "pipe", "pipe"],
             windowsHide: true,
             windowsVerbatimArguments: options.windowsVerbatimArguments
         });
+    } catch (error) {
+        writer.close();
+        removeCommandOutput(options.outputPath);
 
-        const stdoutDecoder = new StringDecoder("utf8");
-        const stderrDecoder = new StringDecoder("utf8");
-        let output = "";
-        let truncated = false;
-        let timedOut = false;
-        let cancelled = false;
-        let settled = false;
+        throw error;
+    }
+};
 
-        const append = (text: string): void => {
-            if (truncated) return;
+const detachSignal = (state: CommandState): void => {
+    if (state.abortListener === null || state.signal === null) return;
 
-            const remaining = MAX_OUTPUT_LENGTH - output.length;
+    state.signal.removeEventListener("abort", state.abortListener);
+    state.abortListener = null;
+};
 
-            if (text.length <= remaining) {
-                output += text;
-            } else {
-                output += text.slice(STRING_START, remaining);
-                truncated = true;
+const noop = (): void => {
+    killProcessTree();
+};
+
+const cancelledHandle = (outputPath: string): HostCommandHandle => ({
+    detachSignal: noop,
+    kill: noop,
+    outputPath,
+    pid: null,
+    result: Promise.resolve(CANCELLED_RESULT),
+    timeout: noop
+});
+
+const createCommandResult = (input: {
+    child: ChildProcess;
+    outputPath: string;
+    state: CommandState;
+    writer: CommandOutputWriter;
+}): Promise<CommandResult> =>
+    new Promise<CommandResult>((resolve, reject) => {
+        const { child, outputPath, state, writer } = input;
+
+        const fail = (error: unknown, killChild: boolean): void => {
+            if (state.settled) return;
+
+            state.settled = true;
+            detachSignal(state);
+
+            try {
+                writer.close();
+            } catch {
+                // The file handle may already be unusable after a write error.
+            }
+
+            if (killChild) {
+                killProcessTree(child.pid);
+            }
+
+            reject(error instanceof Error ? error : new Error(String(error)));
+        };
+
+        const onData = (chunk: Buffer): void => {
+            if (state.settled) return;
+
+            try {
+                writer.write(chunk);
+            } catch (error) {
+                fail(error, true);
             }
         };
 
-        const kill = (): void => {
-            killProcessTree(child.pid);
-        };
-
-        const timer =
-            options.timeoutMs > NO_TIMEOUT_MS
-                ? setTimeout(() => {
-                      timedOut = true;
-                      kill();
-                  }, options.timeoutMs)
-                : null;
-
-        const onAbort = (): void => {
-            cancelled = true;
-            kill();
-        };
-
-        const cleanup = (): void => {
-            if (timer !== null) {
-                clearTimeout(timer);
-            }
-
-            options.signal.removeEventListener("abort", onAbort);
-            settled = true;
-        };
-
-        options.signal.addEventListener("abort", onAbort, { once: true });
-
-        child.stdout.on("data", (chunk: Buffer) => {
-            append(stdoutDecoder.write(chunk));
-        });
-
-        child.stderr.on("data", (chunk: Buffer) => {
-            append(stderrDecoder.write(chunk));
-        });
-
+        child.stdout?.on("data", onData);
+        child.stderr?.on("data", onData);
         child.on("error", (error) => {
-            if (settled) return;
-
-            cleanup();
-            reject(error);
+            fail(error, false);
         });
 
         child.on("close", (exitCode, exitSignal) => {
-            if (settled) return;
+            if (state.settled) return;
 
-            append(stdoutDecoder.end());
-            append(stderrDecoder.end());
-            cleanup();
-            resolve({
-                cancelled,
-                exitCode,
-                output,
-                signal: exitSignal,
-                timedOut,
-                truncated
-            });
+            state.settled = true;
+            detachSignal(state);
+
+            try {
+                writer.close();
+
+                const { output, truncated } = readCommandOutput(outputPath);
+
+                resolve({
+                    cancelled: state.cancelled,
+                    exitCode,
+                    output,
+                    signal: exitSignal,
+                    timedOut: state.timedOut,
+                    truncated
+                });
+            } catch (error) {
+                reject(error instanceof Error ? error : new Error(String(error)));
+            }
         });
     });
+
+const createControls = (
+    child: ChildProcess,
+    state: CommandState
+): Pick<HostCommandHandle, "detachSignal" | "kill" | "timeout"> => {
+    const kill = (): void => {
+        if (state.settled) return;
+
+        killProcessTree(child.pid);
+    };
+
+    const timeout = (): void => {
+        if (state.settled) return;
+
+        state.timedOut = true;
+        killProcessTree(child.pid);
+    };
+
+    return {
+        detachSignal: (): void => {
+            detachSignal(state);
+        },
+        kill,
+        timeout
+    };
+};
+
+const startHostCommand = (options: StartHostCommandOptions): HostCommandHandle => {
+    if (options.signal?.aborted) return cancelledHandle(options.outputPath);
+
+    const writer = openCommandOutput(options.outputPath);
+    const child = spawnCommand(options, writer);
+    const state: CommandState = {
+        abortListener: null,
+        cancelled: false,
+        settled: false,
+        signal: options.signal ?? null,
+        timedOut: false
+    };
+
+    const result = createCommandResult({
+        child,
+        outputPath: options.outputPath,
+        state,
+        writer
+    });
+
+    const controls = createControls(child, state);
+
+    if (typeof options.signal !== "undefined" && options.signal !== null) {
+        const abortListener = (): void => {
+            if (state.settled) return;
+
+            state.cancelled = true;
+            controls.kill();
+        };
+
+        state.abortListener = abortListener;
+        options.signal.addEventListener("abort", abortListener, { once: true });
+    }
+
+    return {
+        ...controls,
+        outputPath: options.outputPath,
+        pid: child.pid ?? null,
+        result
+    };
 };
 
 const formatCommandResult = (result: CommandResult, timeoutMs: number): string => {
@@ -158,10 +253,6 @@ const formatCommandResult = (result: CommandResult, timeoutMs: number): string =
 
     if (result.output !== "") {
         parts.push(result.output.replace(/\r?\n$/u, ""));
-    }
-
-    if (result.truncated) {
-        parts.push("[output truncated]");
     }
 
     if (result.timedOut) {
@@ -174,7 +265,14 @@ const formatCommandResult = (result: CommandResult, timeoutMs: number): string =
         parts.push(`Exit code: ${String(result.exitCode)}`);
     }
 
-    return parts.length === NO_PARTS ? "(no output)" : parts.join("\n\n");
+    return parts.length ? parts.join("\n\n") : "(no output)";
 };
 
-export { formatCommandResult, killProcessTree, runHostCommand, type CommandResult };
+export {
+    CANCELLED_RESULT,
+    formatCommandResult,
+    killProcessTree,
+    startHostCommand,
+    type CommandResult,
+    type HostCommandHandle
+};
