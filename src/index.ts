@@ -41,7 +41,7 @@ export default Plugin.define({
                 runtime.prepare(event);
             });
 
-            fileGuard = await registerFileAccessGuard(ctx, runtime.pathPolicy);
+            fileGuard = await registerFileAccessGuard(ctx, runtime.pathPolicy, options.onUnpermittedPath);
             toolRegistration = await registerUnsandboxedShell(ctx, () => observedShell ?? resolveHostShell());
         } catch (error) {
             await disposeRegistrations([toolRegistration, shellHook, fileGuard], runtime).catch(() => null);

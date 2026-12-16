@@ -1,4 +1,5 @@
 import type { Context } from "@opencode/plugin/promise/plugin";
+import type { SandboxOptions } from "./options.js";
 import type { SandboxPathPolicy } from "./path-policy.js";
 import fs from "node:fs";
 import os from "node:os";
@@ -32,6 +33,7 @@ interface Fixture {
 interface GuardHarness {
     attemptCd: () => void;
     evaluate: (event: GuardEvent) => Promise<GuardEvent>;
+    failSessionLookup: () => void;
     moveSession: (directory: string) => void;
     registration: { dispose: () => Promise<void> };
 }
@@ -105,13 +107,18 @@ const createFixture = (): Fixture => {
     };
 };
 
-const setupGuard = async (workspace: string, policy: SandboxPathPolicy): Promise<GuardHarness> => {
+const setupGuard = async (
+    workspace: string,
+    policy: SandboxPathPolicy,
+    onUnpermittedPath: SandboxOptions["onUnpermittedPath"] = "deny"
+): Promise<GuardHarness> => {
     const holder: ListenerHolder = {
         permission: null,
         tool: null
     };
 
     let sessionDirectory = workspace;
+    let sessionLookupFails = false;
 
     const ctx = {
         permission: {
@@ -127,12 +134,15 @@ const setupGuard = async (workspace: string, policy: SandboxPathPolicy): Promise
             }
         },
         session: {
-            get: (): Promise<{ location: { directory: string } }> =>
-                Promise.resolve({
+            get: (): Promise<{ location: { directory: string } }> => {
+                if (sessionLookupFails) return Promise.reject(new Error("session lookup failed"));
+
+                return Promise.resolve({
                     location: {
                         directory: sessionDirectory
                     }
-                })
+                });
+            }
         },
         tool: {
             hook: (
@@ -148,7 +158,7 @@ const setupGuard = async (workspace: string, policy: SandboxPathPolicy): Promise
         }
     } as unknown as Context;
 
-    const registration = await registerFileAccessGuard(ctx, policy);
+    const registration = await registerFileAccessGuard(ctx, policy, onUnpermittedPath);
 
     if (holder.permission === null || holder.tool === null) throw new Error("file guard hooks were not registered");
 
@@ -165,6 +175,9 @@ const setupGuard = async (workspace: string, policy: SandboxPathPolicy): Promise
             await evaluate(event);
 
             return event;
+        },
+        failSessionLookup: (): void => {
+            sessionLookupFails = true;
         },
         moveSession: (directory: string): void => {
             sessionDirectory = directory;

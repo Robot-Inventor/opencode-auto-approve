@@ -25,6 +25,7 @@ describe("createSandboxPathPolicy", () => {
         try {
             const policy = createSandboxPathPolicy(workspace, runtimeDirectory, {
                 network: "deny",
+                onUnpermittedPath: "deny",
                 readonlyPaths: ["docs"],
                 readwritePaths: ["writable"]
             });
@@ -51,6 +52,7 @@ describe("createSandboxPathPolicy", () => {
         try {
             const policy = createSandboxPathPolicy(link, runtimeDirectory, {
                 network: "deny",
+                onUnpermittedPath: "deny",
                 readonlyPaths: [],
                 readwritePaths: []
             });

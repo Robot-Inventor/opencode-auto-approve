@@ -112,6 +112,31 @@ describe("file access guard external directories", () => {
             fixture.cleanup();
         }
     });
+
+    test("applies the configured behavior to external_directory policy violations", async () => {
+        const fixture = createFixture();
+
+        try {
+            const { evaluate, registration } = await setupGuard(fixture.workspace, fixture.policy, "allow");
+            const outsidePattern = `${fixture.outsideDirectory.replaceAll("\\", "/")}/*`;
+            const deniedPattern = `${fixture.deniedDirectory.replaceAll("\\", "/")}/*`;
+            const wildcardPattern = `${fixture.outsideDirectory.replaceAll("\\", "/")}/*/secret.txt`;
+            const outside = await evaluate(createEvent("external_directory", [outsidePattern], "ask"));
+            const denied = await evaluate(createEvent("external_directory", [deniedPattern]));
+            const wildcard = await evaluate(createEvent("external_directory", [wildcardPattern]));
+
+            expect(outside.effect).toBe("ask");
+            expect(outside.message).toBeUndefined();
+            expect(denied.effect).toBe("deny");
+            expect(denied.message).toContain("Blocked by sandbox");
+            expect(wildcard.effect).toBe("deny");
+            expect(wildcard.message).toContain("Blocked by sandbox");
+
+            await registration.dispose();
+        } finally {
+            fixture.cleanup();
+        }
+    });
 });
 
 describe("file access guard session location", () => {
