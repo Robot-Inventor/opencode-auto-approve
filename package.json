@@ -40,7 +40,7 @@
     "format:check": "oxfmt --check .",
     "test": "vitest",
     "ci:version": "changeset version",
-    "ci:publish": "changeset publish"
+    "ci:publish": "bun run build && changeset publish"
   },
   "dependencies": {
     "@microsoft/mxc-sdk": "^1.2.0"
