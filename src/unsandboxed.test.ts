@@ -19,6 +19,15 @@ afterAll(() => {
 });
 
 describe("shell_unsandboxed", () => {
+    windowsOnly("registers shell_unsandboxed as a direct tool", async () => {
+        const { setup } = createHarness();
+        const { registration, tool } = await setup();
+
+        expect(tool.options?.codemode).toBe(false);
+
+        await registration.dispose();
+    });
+
     windowsOnly("requests permission and executes the command", async () => {
         const { permissions, setup, toolContext } = createHarness();
         const { registration, tool } = await setup();

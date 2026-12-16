@@ -21,6 +21,7 @@ interface ToolResult {
 }
 
 interface TestTool {
+    options?: { codemode?: boolean };
     execute(
         input: unknown,
         context: {
