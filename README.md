@@ -41,6 +41,13 @@ The plugin also registers the `shell_unsandboxed` tool for running commands dire
                 }
             }
         }
+    ],
+    "permissions": [
+        {
+            "action": "shell_unsandboxed",
+            "resource": "*",
+            "effect": "ask"
+        }
     ]
 }
 ```
