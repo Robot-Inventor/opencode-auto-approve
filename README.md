@@ -28,19 +28,45 @@ The plugin also registers the `shell_unsandboxed` tool as a direct tool for runn
 
 ## Configuration
 
+Sandbox settings live in a dedicated JSONC file, separate from OpenCode's configuration:
+
+- Location: `$XDG_CONFIG_HOME/opencode-auto-approve/config.json` or `config.jsonc`. When `XDG_CONFIG_HOME` is unset or empty, `~/.config/opencode-auto-approve/` is used.
+- Use either `config.json` or `config.jsonc`. Both are parsed as JSONC, so comments and trailing commas are allowed. If both files exist, plugin setup fails with an error.
+- If neither file exists, the defaults are used. Malformed JSONC, schema violations, and read errors fail plugin setup.
+- Settings are loaded once during plugin setup. Restart OpenCode after editing the file.
+- Sandbox options passed through OpenCode's plugin `options` are ignored.
+
+```jsonc
+{
+    // Enables editor completion and validation.
+    "$schema": "https://cdn.jsdelivr.net/npm/opencode-auto-approve/config.schema.json",
+    // "deny" (default) or "allow"
+    "network": "deny",
+    // "deny" (default), "ask", or "allow"
+    "onUnpermittedPath": "deny",
+    "readwritePaths": [],
+    "readonlyPaths": []
+}
+```
+
+Editors with JSON Schema support, such as VS Code, use the `$schema` property to provide completion and validation for the settings below. The schema is included in the package as `config.schema.json` and is also available from the repository at `https://raw.githubusercontent.com/Robot-Inventor/opencode-auto-approve/main/config.schema.json`.
+
+- `network`: `"deny"` (default) or `"allow"` for outbound network access from commands run inside the sandbox (the built-in `shell` tool and the ripgrep processes used by `grep` and `glob`). It does not affect OpenCode's built-in web search and web fetch tools, nor `shell_unsandboxed`, because they run outside the sandbox.
+- `onUnpermittedPath`: `"deny"` (default), `"ask"`, or `"allow"` when `read`, `write`, `edit`, `patch`, or external-directory path checks access a path outside the sandbox. `"ask"` requests user approval, and `"allow"` defers to OpenCode's normal permission rules. Verification failures, the plugin runtime directory, environment-prefixed resources, and wildcard external-directory patterns are still denied. `grep` and `glob` search paths are enforced by the MXC sandbox instead of this host-side path check.
+- `readwritePaths`: additional paths to allow read-write access.
+- `readonlyPaths`: additional paths to allow read-only access.
+
+Relative paths in `readwritePaths` and `readonlyPaths` are resolved from the workspace directory.
+
+The sandbox configuration directory is always read-only inside the sandbox. Reading is allowed, but creating, writing, editing, overwriting, deleting, or renaming anything in that directory is always denied, even when `readwritePaths`, `onUnpermittedPath`, or OpenCode's permission rules would otherwise allow it. This applies to the host-side checks for `read`, `write`, `edit`, and `patch`, and to commands run inside MXC (`shell`, `grep`, and `glob`). The directory is protected even before it or the config file exists. `shell_unsandboxed`, OpenCode itself running outside the sandbox, and manual edits on the host are outside this restriction.
+
+Registering the plugin in OpenCode's configuration does not require any plugin options:
+
 ```jsonc
 {
     "plugins": [
         {
-            "package": "opencode-auto-approve",
-            "options": {
-                "sandbox": {
-                    "network": "deny",
-                    "onUnpermittedPath": "deny",
-                    "readwritePaths": [],
-                    "readonlyPaths": []
-                }
-            }
+            "package": "opencode-auto-approve"
         }
     ],
     "permissions": [
@@ -52,10 +78,3 @@ The plugin also registers the `shell_unsandboxed` tool as a direct tool for runn
     ]
 }
 ```
-
-- `network`: `"deny"` (default) or `"allow"` for outbound network access from commands run inside the sandbox (the built-in `shell` tool and the ripgrep processes used by `grep` and `glob`). It does not affect OpenCode's built-in web search and web fetch tools, nor `shell_unsandboxed`, because they run outside the sandbox.
-- `onUnpermittedPath`: `"deny"` (default), `"ask"`, or `"allow"` when `read`, `write`, `edit`, `patch`, or external-directory path checks access a path outside the sandbox. `"ask"` requests user approval, and `"allow"` defers to OpenCode's normal permission rules. Verification failures, the plugin runtime directory, environment-prefixed resources, and wildcard external-directory patterns are still denied. `grep` and `glob` search paths are enforced by the MXC sandbox instead of this host-side path check.
-- `readwritePaths`: additional paths to allow read-write access.
-- `readonlyPaths`: additional paths to allow read-only access.
-
-Relative paths in `readwritePaths` and `readonlyPaths` are resolved from the workspace directory.

@@ -1,16 +1,19 @@
+import {
+    CMD_SHELL,
+    SUCCESS_EXIT_CODE,
+    TEST_CONFIG_DIRECTORY,
+    createEvent,
+    runPrepared
+} from "./sandbox-test-helpers.js";
 import { MXC_CONFIG_ENV, MXC_LAUNCH_ENV } from "./mxc.js";
 import { describe, expect, test } from "vitest";
 import { createMxcRuntime } from "./sandbox.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { shellInvocation } from "./shell.js";
-import { spawnSync } from "node:child_process";
 import { type } from "arktype";
 
 const windowsOnly = process.platform === "win32" ? test : test.skip;
-const CMD_SHELL = "C:\\Windows\\System32\\cmd.exe";
-const SUCCESS_EXIT_CODE = 0;
 
 const mxcConfigSchema = type({
     filesystem: {
@@ -43,32 +46,6 @@ const jsonSchema = type("string.json.parse");
 
 type MxcConfig = typeof mxcConfigSchema.infer;
 
-interface ShellTestEvent {
-    command: string;
-    cwd: string;
-    env: Record<string, string | undefined>;
-    shell: string;
-    timeout: number;
-}
-
-interface TestRuntime {
-    prepare(event: ShellTestEvent): void;
-}
-
-interface SpawnResult {
-    status: number | null;
-    stderr: string;
-    stdout: string;
-}
-
-const createEvent = (workspace: string, command = "echo hi", shell = CMD_SHELL): ShellTestEvent => ({
-    command,
-    cwd: workspace,
-    env: { ...process.env },
-    shell,
-    timeout: 0
-});
-
 const readConfig = (configPath: string): MxcConfig =>
     mxcConfigSchema.assert(jsonSchema.assert(fs.readFileSync(configPath, "utf8")));
 
@@ -85,34 +62,19 @@ const expectSandboxPolicy = (config: MxcConfig, workspace: string, runtimeDirect
     expect(config.ui.injection).toBe(false);
 };
 
-const runPrepared = (runtime: TestRuntime, event: ShellTestEvent): SpawnResult => {
-    runtime.prepare(event);
-
-    const invocation = shellInvocation(event.shell, event.command);
-    const result = spawnSync(event.shell, invocation.args, {
-        cwd: event.cwd,
-        encoding: "utf8",
-        env: event.env,
-        windowsHide: true,
-        windowsVerbatimArguments: invocation.windowsVerbatimArguments
-    });
-
-    return {
-        status: result.status,
-        stderr: result.stderr,
-        stdout: result.stdout
-    };
-};
-
 describe("MXC runtime configuration", () => {
     windowsOnly("prepares sandbox policy and protects internal configuration", () => {
         const workspace = process.cwd();
-        const runtime = createMxcRuntime(workspace, {
-            network: "deny",
-            onUnpermittedPath: "deny",
-            readonlyPaths: ["readonly-extra"],
-            readwritePaths: ["readwrite-extra"]
-        });
+        const runtime = createMxcRuntime(
+            workspace,
+            {
+                network: "deny",
+                onUnpermittedPath: "deny",
+                readonlyPaths: ["readonly-extra"],
+                readwritePaths: ["readwrite-extra"]
+            },
+            TEST_CONFIG_DIRECTORY
+        );
 
         try {
             const event = createEvent(workspace);
@@ -140,12 +102,16 @@ describe("MXC runtime configuration", () => {
     });
 
     windowsOnly("removes the runtime directory on dispose", () => {
-        const runtime = createMxcRuntime(process.cwd(), {
-            network: "deny",
-            onUnpermittedPath: "deny",
-            readonlyPaths: [],
-            readwritePaths: []
-        });
+        const runtime = createMxcRuntime(
+            process.cwd(),
+            {
+                network: "deny",
+                onUnpermittedPath: "deny",
+                readonlyPaths: [],
+                readwritePaths: []
+            },
+            TEST_CONFIG_DIRECTORY
+        );
 
         try {
             const event = createEvent(process.cwd());
@@ -163,12 +129,16 @@ describe("MXC runtime configuration", () => {
     });
 
     windowsOnly("allows outbound network only when configured", () => {
-        const runtime = createMxcRuntime(process.cwd(), {
-            network: "allow",
-            onUnpermittedPath: "deny",
-            readonlyPaths: [],
-            readwritePaths: []
-        });
+        const runtime = createMxcRuntime(
+            process.cwd(),
+            {
+                network: "allow",
+                onUnpermittedPath: "deny",
+                readonlyPaths: [],
+                readwritePaths: []
+            },
+            TEST_CONFIG_DIRECTORY
+        );
 
         try {
             const event = createEvent(process.cwd());
@@ -193,12 +163,16 @@ describe("MXC path policy", () => {
 
         process.env["PATH"] = `${workspace};${originalPath ?? ""}`;
 
-        const runtime = createMxcRuntime(workspace, {
-            network: "deny",
-            onUnpermittedPath: "deny",
-            readonlyPaths: [""],
-            readwritePaths: []
-        });
+        const runtime = createMxcRuntime(
+            workspace,
+            {
+                network: "deny",
+                onUnpermittedPath: "deny",
+                readonlyPaths: [""],
+                readwritePaths: []
+            },
+            TEST_CONFIG_DIRECTORY
+        );
 
         try {
             const event = createEvent(workspace);
@@ -224,12 +198,16 @@ describe("MXC path policy", () => {
 describe("MXC file access enforcement", () => {
     windowsOnly("allows workspace and temp writes while denying home writes", () => {
         const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-auto-approve-test-"));
-        const runtime = createMxcRuntime(workspace, {
-            network: "deny",
-            onUnpermittedPath: "deny",
-            readonlyPaths: [],
-            readwritePaths: []
-        });
+        const runtime = createMxcRuntime(
+            workspace,
+            {
+                network: "deny",
+                onUnpermittedPath: "deny",
+                readonlyPaths: [],
+                readwritePaths: []
+            },
+            TEST_CONFIG_DIRECTORY
+        );
 
         const homeFile = path.join(os.homedir(), `opencode-auto-approve-deny-${String(process.pid)}.txt`);
         const workspaceFile = path.join(workspace, "workspace.txt");
@@ -256,12 +234,16 @@ describe("MXC file access enforcement", () => {
 
     windowsOnly("allows reading home files", () => {
         const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-auto-approve-test-"));
-        const runtime = createMxcRuntime(workspace, {
-            network: "deny",
-            onUnpermittedPath: "deny",
-            readonlyPaths: [],
-            readwritePaths: []
-        });
+        const runtime = createMxcRuntime(
+            workspace,
+            {
+                network: "deny",
+                onUnpermittedPath: "deny",
+                readonlyPaths: [],
+                readwritePaths: []
+            },
+            TEST_CONFIG_DIRECTORY
+        );
 
         const homeFile = path.join(os.homedir(), `opencode-auto-approve-read-${String(process.pid)}.txt`);
 

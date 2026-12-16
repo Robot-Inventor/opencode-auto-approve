@@ -206,7 +206,7 @@ const createPrepare =
         }
     };
 
-const createMxcRuntime = (workspaceInput: string, options: SandboxOptions): MxcRuntime => {
+const createMxcRuntime = (workspaceInput: string, options: SandboxOptions, configDirectory: string): MxcRuntime => {
     const workspace = path.resolve(workspaceInput);
     const runtimeDirectory = createRuntimeDirectory();
     const wxcExecutable = path.join(runtimeDirectory, "wxc-exec.exe");
@@ -216,7 +216,7 @@ const createMxcRuntime = (workspaceInput: string, options: SandboxOptions): MxcR
             fs.copyFileSync(resolveWxcExecutable(), wxcExecutable);
             probeMxc(wxcExecutable);
 
-            return createSandboxPathPolicy(workspace, runtimeDirectory, options);
+            return createSandboxPathPolicy(workspace, options, { configDirectory, runtimeDirectory });
         } catch (error) {
             fs.rmSync(runtimeDirectory, { force: true, recursive: true });
 

@@ -6,6 +6,7 @@
       "name": "opencode-auto-approve",
       "dependencies": {
         "@microsoft/mxc-sdk": "^1.2.0",
+        "jsonc-parser": "^3.3.1",
       },
       "devDependencies": {
         "@ark/aot": "^3.0.6",

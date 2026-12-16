@@ -68,12 +68,16 @@ const withSearch = async (
     body: (harness: SearchHarness) => Promise<void>
 ): Promise<void> => {
     const fixture = createFixture(files);
-    const runtime = createMxcRuntime(fixture.workspace, {
-        network: "deny",
-        onUnpermittedPath: "deny",
-        readonlyPaths: [],
-        readwritePaths: []
-    });
+    const runtime = createMxcRuntime(
+        fixture.workspace,
+        {
+            network: "deny",
+            onUnpermittedPath: "deny",
+            readonlyPaths: [],
+            readwritePaths: []
+        },
+        path.join(fixture.root, "config")
+    );
 
     const tools = new Map<string, SearchTool>([
         [

@@ -7,6 +7,7 @@ interface SandboxPathPolicy {
     deniedPaths: string[];
     readonlyPaths: string[];
     readwritePaths: string[];
+    writeProtectedPaths: string[];
 }
 
 type PathAccess = "read" | "write";
@@ -176,21 +177,40 @@ const readOnlySystemPaths = (): string[] => {
     return existingPaths(candidates);
 };
 
+const isContained = (parent: string, child: string): boolean => {
+    const relative = path.relative(path.resolve(parent).toLowerCase(), path.resolve(child).toLowerCase());
+
+    return (
+        relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
+    );
+};
+
+const isPathWriteProtected = (policy: SandboxPathPolicy, target: string): boolean =>
+    policy.writeProtectedPaths.some((protectedPath) => isContained(protectedPath, target));
+
+interface SandboxPathPolicyDirectories {
+    configDirectory: string;
+    runtimeDirectory: string;
+}
+
 const createSandboxPathPolicy = (
     workspaceInput: string,
-    runtimeDirectory: string,
-    options: SandboxOptions
+    options: SandboxOptions,
+    directories: SandboxPathPolicyDirectories
 ): SandboxPathPolicy => {
+    const { configDirectory, runtimeDirectory } = directories;
     const workspace = path.resolve(workspaceInput);
+    const writeProtectedPaths = uniquePaths([configDirectory]);
     const readwritePaths = uniquePaths([
         workspace,
         os.tmpdir(),
         ...options.readwritePaths.map((value) => path.resolve(workspace, value))
-    ]);
+    ]).filter((value) => !writeProtectedPaths.some((protectedPath) => isContained(protectedPath, value)));
 
     const readonlyPaths = uniquePaths([
         ...existingPaths([os.homedir()]),
         ...readOnlySystemPaths(),
+        ...writeProtectedPaths,
         ...options.readonlyPaths.map((value) => path.resolve(workspace, value))
     ]);
 
@@ -199,16 +219,9 @@ const createSandboxPathPolicy = (
     return {
         deniedPaths: uniquePaths([runtimeDirectory]),
         readonlyPaths: readonlyPaths.filter((value) => !writableKeys.has(value.toLowerCase())),
-        readwritePaths
+        readwritePaths,
+        writeProtectedPaths
     };
-};
-
-const isContained = (parent: string, child: string): boolean => {
-    const relative = path.relative(path.resolve(parent).toLowerCase(), path.resolve(child).toLowerCase());
-
-    return (
-        relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
-    );
 };
 
 const isPathDenied = (policy: SandboxPathPolicy, target: string): boolean =>
@@ -224,6 +237,7 @@ interface PathMatch {
 
 const isPathAllowed = (policy: SandboxPathPolicy, target: string, access: PathAccess): boolean => {
     if (isPathDenied(policy, target)) return false;
+    if (access === "write" && isPathWriteProtected(policy, target)) return false;
 
     const candidates: PathMatch[] = [
         ...policy.readwritePaths
@@ -255,6 +269,7 @@ export {
     hasAllowedPathWithin,
     isPathAllowed,
     isPathDenied,
+    isPathWriteProtected,
     resolveRealPath,
     resolveRequestedPath,
     type SandboxPathPolicy

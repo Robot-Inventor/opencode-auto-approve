@@ -22,12 +22,16 @@ describe("createSandboxPathPolicy", () => {
         const runtimeDirectory = path.join(workspace, "runtime");
 
         try {
-            const policy = createSandboxPathPolicy(workspace, runtimeDirectory, {
-                network: "deny",
-                onUnpermittedPath: "deny",
-                readonlyPaths: ["docs"],
-                readwritePaths: ["writable"]
-            });
+            const policy = createSandboxPathPolicy(
+                workspace,
+                {
+                    network: "deny",
+                    onUnpermittedPath: "deny",
+                    readonlyPaths: ["docs"],
+                    readwritePaths: ["writable"]
+                },
+                { configDirectory: path.join(workspace, "config"), runtimeDirectory }
+            );
 
             expect(policy.readwritePaths).toContain(path.resolve(workspace));
             expect(policy.readwritePaths).toContain(fs.realpathSync.native(os.tmpdir()));
@@ -49,12 +53,16 @@ describe("createSandboxPathPolicy", () => {
         createDirectoryLink(workspace, link);
 
         try {
-            const policy = createSandboxPathPolicy(link, runtimeDirectory, {
-                network: "deny",
-                onUnpermittedPath: "deny",
-                readonlyPaths: [],
-                readwritePaths: []
-            });
+            const policy = createSandboxPathPolicy(
+                link,
+                {
+                    network: "deny",
+                    onUnpermittedPath: "deny",
+                    readonlyPaths: [],
+                    readwritePaths: []
+                },
+                { configDirectory: path.join(root, "config"), runtimeDirectory }
+            );
 
             const target = path.join(workspace, "file.txt");
 
@@ -64,6 +72,37 @@ describe("createSandboxPathPolicy", () => {
             fs.rmSync(root, { force: true, recursive: true });
         }
     });
+
+    test("keeps the sandbox config directory read-only regardless of user paths", () => {
+        const workspace = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "path-policy-config-test-")));
+        const runtimeDirectory = path.join(workspace, "runtime");
+        const configDirectory = path.join(workspace, "config");
+        const configFile = path.join(configDirectory, "config.json");
+
+        fs.mkdirSync(configDirectory);
+        fs.writeFileSync(configFile, "{}", "utf8");
+
+        try {
+            const policy = createSandboxPathPolicy(
+                workspace,
+                {
+                    network: "deny",
+                    onUnpermittedPath: "deny",
+                    readonlyPaths: [],
+                    readwritePaths: [path.relative(workspace, configDirectory), path.relative(workspace, configFile)]
+                },
+                { configDirectory, runtimeDirectory }
+            );
+
+            expect(isPathAllowed(policy, resolveRealPath(configFile), "read")).toBe(true);
+            expect(isPathAllowed(policy, resolveRealPath(configFile), "write")).toBe(false);
+            expect(policy.readonlyPaths.map(normalized)).toContain(normalized(configDirectory));
+            expect(policy.readwritePaths.map(normalized)).not.toContain(normalized(configDirectory));
+            expect(policy.readwritePaths.map(normalized)).not.toContain(normalized(configFile));
+        } finally {
+            fs.rmSync(workspace, { force: true, recursive: true });
+        }
+    });
 });
 
 describe("isPathAllowed", () => {
@@ -71,7 +110,8 @@ describe("isPathAllowed", () => {
     const policy: SandboxPathPolicy = {
         deniedPaths: [path.join(root, "readwrite", "denied")],
         readonlyPaths: [path.join(root, "readonly"), path.join(root, "readwrite", "readonly-child")],
-        readwritePaths: [path.join(root, "readwrite")]
+        readwritePaths: [path.join(root, "readwrite")],
+        writeProtectedPaths: []
     };
 
     test("allows reads and writes inside readwrite paths", () => {
