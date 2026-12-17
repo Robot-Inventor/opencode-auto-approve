@@ -57,7 +57,7 @@
     "@robot-inventor/tsconfig-base": "^7.2.0",
     "@types/bun": "^1.4.5",
     "@types/node": "^26.6.12",
-    "arktype": "^3.0.6",
+    "arktype": "^3.0.9",
     "knip": "^6.56.0",
     "oxfmt": "^0.83.0",
     "oxlint": "^1.98.0",
