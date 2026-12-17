@@ -1,13 +1,19 @@
-import { loadSandboxOptions, resolveSandboxConfigDirectory } from "./options";
+import { type MxcRuntime, createMxcRuntime } from "./sandbox";
+import { type SandboxOptions, loadSandboxOptions, resolveSandboxConfigDirectory } from "./options";
+import type { Context } from "@opencode/plugin/promise/plugin";
 import { Plugin } from "@opencode/plugin";
-import { createMxcRuntime } from "./sandbox";
+import { registerAutoApprove } from "./auto-approve";
 import { registerFileAccessGuard } from "./file-guard";
 import { registerSandboxedSearch } from "./sandboxed-search";
 import { registerUnsandboxedShell } from "./unsandboxed";
 import { resolveHostShell } from "./shell";
 
+interface Registration {
+    dispose(): Promise<void>;
+}
+
 const disposeRegistrations = async (
-    registrations: Array<{ dispose(): Promise<void> } | null>,
+    registrations: Array<Registration | null>,
     runtime: { dispose(): void }
 ): Promise<void> => {
     try {
@@ -24,6 +30,47 @@ const disposeRegistrations = async (
     }
 };
 
+const setupRegistrations = async (
+    ctx: Context,
+    options: SandboxOptions,
+    runtime: MxcRuntime
+): Promise<Array<Registration | null>> => {
+    let observedShell: string | null = null;
+    let shellHook: Registration | null = null;
+    let toolRegistration: Registration | null = null;
+    let shellGuidance: Registration | null = null;
+    let fileGuard: Registration | null = null;
+    let searchRegistration: Registration | null = null;
+    let autoApproveRegistration: Registration | null = null;
+
+    try {
+        shellHook = await ctx.shell.hook("create.before", (event) => {
+            observedShell = event.shell;
+            runtime.prepare(event);
+        });
+
+        fileGuard = await registerFileAccessGuard(ctx, runtime.pathPolicy, options.onUnpermittedPath);
+        toolRegistration = await registerUnsandboxedShell(ctx, () => observedShell ?? resolveHostShell());
+        shellGuidance = await ctx.tool.transform((editor) => {
+            editor.update("shell", (tool) => {
+                tool.description = `${tool.description}\n\nThis tool runs inside the Windows sandbox. Always try this tool first for shell commands. If the sandbox blocks a command, use shell_unsandboxed instead; it runs directly on the host and requires user approval.`;
+            });
+        });
+
+        searchRegistration = await registerSandboxedSearch(ctx, runtime);
+        autoApproveRegistration = options.autoApprove ? await registerAutoApprove(ctx) : null;
+    } catch (error) {
+        await disposeRegistrations(
+            [toolRegistration, shellGuidance, searchRegistration, autoApproveRegistration, shellHook, fileGuard],
+            runtime
+        ).catch(() => null);
+
+        throw error;
+    }
+
+    return [toolRegistration, shellGuidance, searchRegistration, autoApproveRegistration, shellHook, fileGuard];
+};
+
 export default Plugin.define({
     id: "opencode-auto-approve",
     async setup(ctx) {
@@ -32,42 +79,10 @@ export default Plugin.define({
         const configDirectory = resolveSandboxConfigDirectory();
         const options = loadSandboxOptions(configDirectory);
         const runtime = createMxcRuntime(ctx.location.directory, options, configDirectory);
-        let observedShell: string | null = null;
-        let shellHook: { dispose(): Promise<void> } | null = null;
-        let toolRegistration: { dispose(): Promise<void> } | null = null;
-        let shellGuidance: { dispose(): Promise<void> } | null = null;
-        let fileGuard: { dispose(): Promise<void> } | null = null;
-        let searchRegistration: { dispose(): Promise<void> } | null = null;
-
-        try {
-            shellHook = await ctx.shell.hook("create.before", (event) => {
-                observedShell = event.shell;
-                runtime.prepare(event);
-            });
-
-            fileGuard = await registerFileAccessGuard(ctx, runtime.pathPolicy, options.onUnpermittedPath);
-            toolRegistration = await registerUnsandboxedShell(ctx, () => observedShell ?? resolveHostShell());
-            shellGuidance = await ctx.tool.transform((editor) => {
-                editor.update("shell", (tool) => {
-                    tool.description = `${tool.description}\n\nThis tool runs inside the Windows sandbox. Always try this tool first for shell commands. If the sandbox blocks a command, use shell_unsandboxed instead; it runs directly on the host and requires user approval.`;
-                });
-            });
-
-            searchRegistration = await registerSandboxedSearch(ctx, runtime);
-        } catch (error) {
-            await disposeRegistrations(
-                [toolRegistration, shellGuidance, searchRegistration, shellHook, fileGuard],
-                runtime
-            ).catch(() => null);
-
-            throw error;
-        }
+        const registrations = await setupRegistrations(ctx, options, runtime);
 
         return async (): Promise<void> => {
-            await disposeRegistrations(
-                [toolRegistration, shellGuidance, searchRegistration, shellHook, fileGuard],
-                runtime
-            );
+            await disposeRegistrations(registrations, runtime);
         };
     }
 });

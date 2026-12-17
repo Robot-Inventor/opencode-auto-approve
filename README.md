@@ -41,6 +41,7 @@ Add the plugin to your OpenCode configuration:
     - **Sandboxed shell notes**: Workspace restrictions are refreshed before each sandboxed command, so files created before a command are protected on that command. A protected file created inside the same sandboxed command is only protected from the next command onward. Workspace scanning for sandboxed commands skips `node_modules`, `.git`, and linked directories; the built-in file and search tools still resolve links and enforce all patterns everywhere. `.env` write protection for sandboxed commands is derived from workspace scanning; `.env` files in `%TEMP%` or additional readwrite roots outside the workspace are not scanned.
 - **Network access**: Outbound network access is blocked by default for sandboxed commands. OpenCode's built-in web search and web fetch tools run outside the sandbox, so control them through OpenCode's permission settings.
 - **Unsandboxed fallback**: Registers a `shell_unsandboxed` tool for commands that cannot run inside the sandbox. Agents are instructed to try `shell` first and fall back to `shell_unsandboxed` only when needed, checking the `shell_unsandboxed` permission on every call.
+- **Unsandboxed auto-approval**: When `autoApprove` is enabled and `TYPESAFE_API_KEY` is set, each `shell_unsandboxed` permission request that would otherwise ask is reviewed with TypeSafe Jev. Configured deny rules are never overridden.
 
 ## Configuration
 
@@ -51,6 +52,7 @@ To customize the sandbox, create either `config.json` or `config.jsonc` in `~/.c
     "$schema": "https://cdn.jsdelivr.net/npm/opencode-auto-approve/config.schema.json",
     "network": "deny",
     "onUnpermittedPath": "deny",
+    "autoApprove": false,
     "readwritePaths": [],
     "readonlyPaths": []
 }
@@ -58,6 +60,7 @@ To customize the sandbox, create either `config.json` or `config.jsonc` in `~/.c
 
 - `network` (`"deny"` | `"allow"`, default: `"deny"`): Outbound network access for sandboxed commands (`shell`, `grep`, and `glob`). Does not affect OpenCode's web tools or `shell_unsandboxed`.
 - `onUnpermittedPath` (`"deny"` | `"ask"` | `"allow"`, default: `"deny"`): Behavior when `read`, `write`, `edit`, or `patch` accesses an unpermitted path. `"ask"` prompts for approval, and `"allow"` defers to OpenCode's permission rules. (`shell`, `grep`, and `glob` are always restricted by the sandbox.)
+- `autoApprove` (`boolean`, default: `false`): Enables TypeSafe Jev review for `shell_unsandboxed` permission requests. Requires the `TYPESAFE_API_KEY` environment variable; requests wait 10 seconds for the API response before falling back to user confirmation.
 - `readwritePaths` (`string[]`, default: `[]`): Additional paths with read-write access. Relative paths are resolved from the workspace directory.
 - `readonlyPaths` (`string[]`, default: `[]`): Additional paths with read-only access. Relative paths are resolved from the workspace directory.
 

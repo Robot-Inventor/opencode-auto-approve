@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 
 const DEFAULT_OPTIONS = {
+    autoApprove: false,
     network: "deny",
     onUnpermittedPath: "deny",
     readonlyPaths: [],
@@ -82,6 +83,7 @@ describe("loadSandboxOptions", () => {
         fs.writeFileSync(
             path.join(directory, "config.json"),
             JSON.stringify({
+                autoApprove: true,
                 network: "allow",
                 onUnpermittedPath: "ask",
                 readonlyPaths: ["readonly"],
@@ -91,6 +93,7 @@ describe("loadSandboxOptions", () => {
         );
 
         expect(loadSandboxOptions(directory)).toEqual({
+            autoApprove: true,
             network: "allow",
             onUnpermittedPath: "ask",
             readonlyPaths: ["readonly"],

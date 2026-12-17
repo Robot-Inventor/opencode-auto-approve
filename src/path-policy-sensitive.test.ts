@@ -58,6 +58,7 @@ describe("createSandboxPathPolicy built-in restrictions", () => {
             const policy = createSandboxPathPolicy(
                 fixture.workspace,
                 {
+                    autoApprove: false,
                     network: "deny",
                     onUnpermittedPath: "deny",
                     readonlyPaths: [],
@@ -132,6 +133,7 @@ describe("createSandboxPathPolicy user path overrides", () => {
             const policy = createSandboxPathPolicy(
                 fixture.workspace,
                 {
+                    autoApprove: false,
                     network: "deny",
                     onUnpermittedPath: "deny",
                     readonlyPaths: [],
@@ -163,6 +165,7 @@ describe("createSearchPathPolicy", () => {
             const policy = createSandboxPathPolicy(
                 fixture.workspace,
                 {
+                    autoApprove: false,
                     network: "deny",
                     onUnpermittedPath: "deny",
                     readonlyPaths: [],

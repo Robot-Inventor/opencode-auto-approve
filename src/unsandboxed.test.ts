@@ -40,6 +40,13 @@ describe("shell_unsandboxed", () => {
 
         expect(permissionInput.action).toBe("shell_unsandboxed");
         expect(permissionInput.resources).toEqual(["echo unsandboxed-ok"]);
+        expect(permissionInput.metadata).toEqual({
+            command: "echo unsandboxed-ok",
+            shell: process.env["ComSpec"] ?? "cmd.exe",
+            workdir: process.cwd(),
+            workspace: process.cwd()
+        });
+
         expect("save" in permissionInput).toBe(false);
         expect(result.content).toContain("unsandboxed-ok");
         expect(quoted.content).toContain('"hello world"');
@@ -75,7 +82,7 @@ describe("shell_unsandboxed", () => {
         async () => {
             const { setup, toolContext } = createHarness();
             const { registration, tool } = await setup();
-            const command = "powershell -NoProfile -Command \"Write-Output ('a' * 60000)\"";
+            const command = `"${process.execPath}" -e "process.stdout.write('a'.repeat(60000))"`;
             const result = await tool.execute({ command }, toolContext);
             const match = /full output saved to (?<path>.+)\]/u.exec(result.content ?? "");
             const outputPath = match?.groups?.["path"];

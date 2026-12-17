@@ -62,6 +62,7 @@ describe("MXC runtime configuration", () => {
         const runtime = createMxcRuntime(
             workspace,
             {
+                autoApprove: false,
                 network: "deny",
                 onUnpermittedPath: "deny",
                 readonlyPaths: ["readonly-extra"],
@@ -99,6 +100,7 @@ describe("MXC runtime configuration", () => {
         const runtime = createMxcRuntime(
             process.cwd(),
             {
+                autoApprove: false,
                 network: "deny",
                 onUnpermittedPath: "deny",
                 readonlyPaths: [],
@@ -126,6 +128,7 @@ describe("MXC runtime configuration", () => {
         const runtime = createMxcRuntime(
             process.cwd(),
             {
+                autoApprove: false,
                 network: "allow",
                 onUnpermittedPath: "deny",
                 readonlyPaths: [],
@@ -160,6 +163,7 @@ describe("MXC path policy", () => {
         const runtime = createMxcRuntime(
             workspace,
             {
+                autoApprove: false,
                 network: "deny",
                 onUnpermittedPath: "deny",
                 readonlyPaths: [""],
@@ -195,6 +199,7 @@ describe("MXC file access enforcement", () => {
         const runtime = createMxcRuntime(
             workspace,
             {
+                autoApprove: false,
                 network: "deny",
                 onUnpermittedPath: "deny",
                 readonlyPaths: [],
@@ -231,6 +236,7 @@ describe("MXC file access enforcement", () => {
         const runtime = createMxcRuntime(
             workspace,
             {
+                autoApprove: false,
                 network: "deny",
                 onUnpermittedPath: "deny",
                 readonlyPaths: [],
