@@ -1,5 +1,23 @@
 # opencode-auto-approve
 
+## 0.4.0
+
+### Minor Changes
+
+- [#27](https://github.com/Robot-Inventor/opencode-auto-approve/pull/27) [`4c7c956`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/4c7c956d5ba07e582bf07daa4e1bafd26031ad5c) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - feat: protect sensitive paths in the sandbox
+
+    Always deny credential and secret paths to built-in file and search tools, and keep agent config read-only. Restrictions cannot be overridden by permission rules, are refreshed before each sandboxed command, and apply to symlink targets.
+
+- [#31](https://github.com/Robot-Inventor/opencode-auto-approve/pull/31) [`d228bc2`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/d228bc20a7636268c12e56f2ccba7d93d746913d) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - feat: add support for auto-approval via Jev
+
+### Patch Changes
+
+- [#25](https://github.com/Robot-Inventor/opencode-auto-approve/pull/25) [`20bb43d`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/20bb43ddd1dd32717e85d9df42977be4a86fb80a) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - docs: improve `README.md`
+
+- [#28](https://github.com/Robot-Inventor/opencode-auto-approve/pull/28) [`8ad03ff`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/8ad03fffe2ae7a20168f9916d415848d1db033ac) Thanks [@renovate](https://github.com/apps/renovate)! - chore(deps): update dependency @ark/aot to ^3.0.8
+
+- [#30](https://github.com/Robot-Inventor/opencode-auto-approve/pull/30) [`79864ba`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/79864ba40dd389b80b21aa5fe5d8ccb8ca914433) Thanks [@renovate](https://github.com/apps/renovate)! - chore(deps): update dependency arktype to ^3.0.8
+
 ## 0.3.0
 
 ### Minor Changes
