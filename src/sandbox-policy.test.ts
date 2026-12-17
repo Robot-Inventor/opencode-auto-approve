@@ -23,6 +23,7 @@ describe("createPolicies", () => {
                     writeProtectedPaths: []
                 },
                 {
+                    autoApprove: false,
                     network: "deny",
                     onUnpermittedPath: "deny",
                     readonlyPaths: [],

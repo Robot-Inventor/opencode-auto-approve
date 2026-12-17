@@ -5,6 +5,10 @@
         "$schema": {
             "type": "string"
         },
+        "autoApprove": {
+            "type": "boolean",
+            "default": false
+        },
         "network": {
             "type": "string",
             "enum": ["allow", "deny"],

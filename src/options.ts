@@ -7,6 +7,7 @@ import { type } from "arktype";
 const sandboxOptionsSchema = type({
     "$schema?": "string",
     "+": "reject",
+    autoApprove: type("boolean").default(false),
     network: type("'deny' | 'allow'").default("deny"),
     onUnpermittedPath: type("'deny' | 'ask' | 'allow'").default("deny"),
     readonlyPaths: type("string[]").default(() => []),

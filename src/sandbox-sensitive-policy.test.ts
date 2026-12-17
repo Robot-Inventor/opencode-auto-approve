@@ -27,6 +27,7 @@ describe("MXC built-in sensitive policy", () => {
         const runtime = createMxcRuntime(
             workspace,
             {
+                autoApprove: false,
                 network: "deny",
                 onUnpermittedPath: "deny",
                 readonlyPaths: [],
