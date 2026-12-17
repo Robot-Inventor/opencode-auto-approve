@@ -180,4 +180,4 @@ const setupGuard = async (
     };
 };
 
-export { createEvent, createFixture, createSearchEvent, setupGuard };
+export { createEvent, createFixture, createSearchEvent, setupGuard, type Fixture };

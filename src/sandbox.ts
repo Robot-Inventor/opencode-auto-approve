@@ -1,6 +1,11 @@
 import { type HostProcessResult, runHostProcess } from "./host-process";
 import { MXC_CONFIG_ENV, MXC_LAUNCH_ENV, createRuntimeDirectory, probeMxc, resolveWxcExecutable } from "./mxc";
-import { type SandboxPathPolicy, createSandboxPathPolicy } from "./path-policy";
+import {
+    type SandboxPathPolicy,
+    createSandboxPathPolicy,
+    createSearchPathPolicy,
+    refreshSandboxPathPolicy
+} from "./path-policy";
 import { type SandboxPolicies, createPolicies } from "./sandbox-policy";
 import { isPowerShell, quoteWindowsArgument, resolveSandboxShell, shellBaseName, shellInvocation } from "./shell";
 import type { SandboxOptions } from "./options";
@@ -36,7 +41,8 @@ interface MxcRuntime {
 }
 
 interface PrepareContext {
-    policies: SandboxPolicies;
+    options: SandboxOptions;
+    pathPolicy: SandboxPathPolicy;
     runtimeDirectory: string;
     workspace: string;
     wxcExecutable: string;
@@ -48,6 +54,12 @@ interface JobConfigInput {
     env: string[];
     policies: SandboxPolicies;
 }
+
+const createCurrentPolicies = (context: PrepareContext): SandboxPolicies =>
+    createPolicies(refreshSandboxPathPolicy(context.pathPolicy, context.workspace), context.options);
+
+const createSearchPolicies = (context: PrepareContext): SandboxPolicies =>
+    createPolicies(createSearchPathPolicy(context.pathPolicy, context.runtimeDirectory), context.options);
 
 const hasEnvironmentKey = (env: Record<string, string | undefined>, name: string): boolean =>
     Object.keys(env).some((key) => key.toUpperCase() === name);
@@ -150,7 +162,7 @@ const createRun =
             commandLine,
             cwd: path.resolve(context.workspace, input.cwd),
             env: buildEnvironmentEntries(process.env),
-            policies: context.policies
+            policies: createSearchPolicies(context)
         });
 
         try {
@@ -188,7 +200,7 @@ const createPrepare =
                 commandLine,
                 cwd,
                 env: buildEnvironmentEntries(event.env),
-                policies: context.policies
+                policies: createCurrentPolicies(context)
             });
 
             fs.writeFileSync(configPath, JSON.stringify(config), "utf8");
@@ -225,9 +237,9 @@ const createMxcRuntime = (workspaceInput: string, options: SandboxOptions, confi
         }
     })();
 
-    const policies = createPolicies(pathPolicy, options);
     const context: PrepareContext = {
-        policies,
+        options,
+        pathPolicy,
         runtimeDirectory,
         workspace,
         wxcExecutable

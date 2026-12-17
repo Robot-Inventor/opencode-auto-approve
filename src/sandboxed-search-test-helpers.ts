@@ -1,5 +1,6 @@
 import { type MxcRuntime, createMxcRuntime } from "./sandbox";
 import type { Context } from "@opencode/plugin/promise/plugin";
+import type { HostProcessResult } from "./host-process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -7,6 +8,41 @@ import { registerSandboxedSearch } from "./sandboxed-search";
 
 const GREP_TOOL = "grep";
 const GLOB_TOOL = "glob";
+const ABSOLUTE_OFFSET_KEY = "absolute_offset";
+const LINE_NUMBER_KEY = "line_number";
+
+const createGrepMatchLine = (filePath: string, text: string): string =>
+    JSON.stringify({
+        data: {
+            [ABSOLUTE_OFFSET_KEY]: 0,
+            [LINE_NUMBER_KEY]: 1,
+            lines: {
+                text: `${text}\n`
+            },
+            path: {
+                text: filePath
+            },
+            submatches: [
+                {
+                    end: text.length,
+                    match: {
+                        text
+                    },
+                    start: 0
+                }
+            ]
+        },
+        type: "match"
+    });
+
+const createSuccessResult = (): HostProcessResult => ({
+    cancelled: false,
+    exitCode: 0,
+    exitSignal: null,
+    stderr: "",
+    stoppedEarly: false,
+    timedOut: false
+});
 
 interface SearchToolContext {
     agent: string;
@@ -42,7 +78,7 @@ interface SearchHarness {
 }
 
 const createFixture = (files: Record<string, string> = {}): Fixture => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "sandboxed-search-test-"));
+    const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "sandboxed-search-test-")));
     const workspace = path.join(root, "workspace");
 
     fs.mkdirSync(workspace);
@@ -160,4 +196,4 @@ const withSearch = async (
     }
 };
 
-export { withSearch };
+export { createGrepMatchLine, createSuccessResult, withSearch };

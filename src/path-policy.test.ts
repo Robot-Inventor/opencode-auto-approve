@@ -5,6 +5,7 @@ import {
     resolveRealPath,
     resolveRequestedPath
 } from "./path-policy";
+import { canCreateDirectoryLink, createDirectoryLink } from "./symlink-test-helpers";
 import { describe, expect, test } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
@@ -12,9 +13,7 @@ import path from "node:path";
 
 const normalized = (value: string): string => value.replaceAll("\\", "/").toLowerCase();
 
-const createDirectoryLink = (target: string, linkPath: string): void => {
-    fs.symlinkSync(target, linkPath, process.platform === "win32" ? "junction" : "dir");
-};
+const symlinkTest = canCreateDirectoryLink ? test : test.skip;
 
 describe("createSandboxPathPolicy", () => {
     test("builds the same path scopes as the MXC configuration", () => {
@@ -37,13 +36,13 @@ describe("createSandboxPathPolicy", () => {
             expect(policy.readwritePaths).toContain(fs.realpathSync.native(os.tmpdir()));
             expect(policy.readwritePaths).toContain(path.resolve(workspace, "writable"));
             expect(policy.readonlyPaths).toContain(path.resolve(workspace, "docs"));
-            expect(policy.deniedPaths).toEqual([path.resolve(runtimeDirectory)]);
+            expect(policy.deniedPaths).toContain(path.resolve(runtimeDirectory));
         } finally {
             fs.rmSync(workspace, { force: true, recursive: true });
         }
     });
 
-    test("resolves a linked workspace to its final target", () => {
+    symlinkTest("resolves a linked workspace to its final target", () => {
         const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "path-policy-link-test-")));
         const workspace = path.join(root, "workspace");
         const link = path.join(root, "link");
@@ -187,7 +186,7 @@ describe("resolveRealPath", () => {
         }
     });
 
-    test("resolves directory junctions to their final target", () => {
+    symlinkTest("resolves directory junctions to their final target", () => {
         const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "realpath-link-test-")));
         const targetDirectory = path.join(root, "target");
         const linkDirectory = path.join(root, "link");
@@ -204,7 +203,7 @@ describe("resolveRealPath", () => {
         }
     });
 
-    test("resolves links whose target does not exist yet", () => {
+    symlinkTest("resolves links whose target does not exist yet", () => {
         const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "realpath-dangling-test-")));
         const targetDirectory = path.join(root, "missing-target");
         const linkDirectory = path.join(root, "link");

@@ -6,12 +6,14 @@ import {
     isPathWriteProtected,
     resolveRealPath
 } from "./path-policy";
+import { isAlwaysBlockedPath, isProtectedConfigPath } from "./sensitive-paths";
 import type { Context } from "@opencode/plugin/promise/plugin";
 import type { PermissionEvaluation } from "@opencode/plugin/promise/permission";
 import type { SandboxOptions } from "./options";
 import path from "node:path";
 
 type ResourceAction = "edit" | "external_directory" | "read";
+type PathAccess = "read" | "write";
 
 interface ResourceCheck {
     action: ResourceAction;
@@ -24,6 +26,13 @@ interface Denial {
     action: ResourceAction;
     hard: boolean;
     target: string;
+}
+
+interface TargetPair {
+    absoluteWorkspace: string;
+    realWorkspace: string;
+    requested: string;
+    resolved: string;
 }
 
 interface DecisionContext {
@@ -81,34 +90,72 @@ const createDenial = (action: ResourceAction, hard: boolean, target: string): De
     target
 });
 
-const deniedResource = ({ action, policy, resource, workspace }: ResourceCheck): Denial | null => {
+const createTargetPair = (workspace: string, target: string): TargetPair => {
+    const absoluteWorkspace = path.resolve(workspace);
+    const realWorkspace = resolveRealPath(absoluteWorkspace);
+    const requested = path.resolve(absoluteWorkspace, target);
+    const resolved = resolveRealPath(requested);
+
+    return {
+        absoluteWorkspace,
+        realWorkspace,
+        requested,
+        resolved
+    };
+};
+
+const matchesBlockedPath = (target: TargetPair): boolean =>
+    isAlwaysBlockedPath(target.requested, target.absoluteWorkspace) ||
+    isAlwaysBlockedPath(target.resolved, target.realWorkspace);
+
+const matchesProtectedConfigWrite = (access: PathAccess, target: TargetPair): boolean =>
+    access === "write" &&
+    (isProtectedConfigPath(target.requested, target.absoluteWorkspace) ||
+        isProtectedConfigPath(target.resolved, target.realWorkspace));
+
+const deniedExternalDirectory = (check: ResourceCheck): Denial | null => {
+    const { action, policy, resource, workspace } = check;
+
+    if (resource === UNKNOWN_SHELL_BOUNDARY) return null;
+
+    const directory = resolveExternalDirectoryTarget(resource);
+
+    if (directory === null) return createDenial(action, true, resource);
+
+    const target = createTargetPair(workspace, directory);
+    const blocked = matchesBlockedPath(target);
+
+    if (blocked || isPathDenied(policy, target.resolved)) return createDenial(action, true, target.resolved);
+
+    const allowed = isPathAllowed(policy, target.resolved, "read") || hasAllowedPathWithin(policy, target.resolved);
+
+    return allowed ? null : createDenial(action, false, target.resolved);
+};
+
+const deniedFileResource = (check: ResourceCheck): Denial | null => {
+    const { action, policy, resource, workspace } = check;
+    const target = createTargetPair(workspace, resource);
+    const access: PathAccess = action === "edit" ? "write" : "read";
+
+    if (matchesBlockedPath(target)) return createDenial(action, true, target.resolved);
+    if (matchesProtectedConfigWrite(access, target)) return createDenial(action, true, target.resolved);
+
+    if (isPathAllowed(policy, target.resolved, access)) return null;
+
+    const hard =
+        isPathDenied(policy, target.resolved) || (access === "write" && isPathWriteProtected(policy, target.resolved));
+
+    return createDenial(action, hard, target.resolved);
+};
+
+const deniedResource = (check: ResourceCheck): Denial | null => {
+    const { action, resource } = check;
+
     if (isSkillUri(resource)) return null;
     if (isEnvironmentPrefixed(resource)) return createDenial(action, true, resource);
+    if (action === "external_directory") return deniedExternalDirectory(check);
 
-    if (action === "external_directory") {
-        if (resource === UNKNOWN_SHELL_BOUNDARY) return null;
-
-        const directory = resolveExternalDirectoryTarget(resource);
-
-        if (directory === null) return createDenial(action, true, resource);
-
-        const resolved = resolveRealPath(path.resolve(workspace, directory));
-
-        if (isPathDenied(policy, resolved)) return createDenial(action, true, resolved);
-
-        const allowed = isPathAllowed(policy, resolved, "read") || hasAllowedPathWithin(policy, resolved);
-
-        return allowed ? null : createDenial(action, false, resolved);
-    }
-
-    const resolved = resolveRealPath(path.resolve(workspace, resource));
-    const access = action === "edit" ? "write" : "read";
-
-    if (isPathAllowed(policy, resolved, access)) return null;
-
-    const hard = isPathDenied(policy, resolved) || (access === "write" && isPathWriteProtected(policy, resolved));
-
-    return createDenial(action, hard, resolved);
+    return deniedFileResource(check);
 };
 
 const deniedEvent = (workspace: string, policy: SandboxPathPolicy, event: PermissionEvaluation): Denial | null => {
