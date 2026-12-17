@@ -1,5 +1,7 @@
 import type { SandboxOptions } from "./options";
 import type { SandboxPathPolicy } from "./path-policy";
+import fs from "node:fs";
+import path from "node:path";
 
 type NetworkPolicy =
     | {
@@ -27,6 +29,9 @@ interface SandboxPolicies {
     readwritePaths: string[];
 }
 
+const hasExistingParent = (value: string): boolean =>
+    fs.statSync(path.dirname(path.resolve(value)), { throwIfNoEntry: false })?.isDirectory() === true;
+
 const createPolicies = (pathPolicy: SandboxPathPolicy, options: SandboxOptions): SandboxPolicies => {
     const capabilities = options.network === "allow" ? ["internetClient"] : [];
     const network: NetworkPolicy =
@@ -50,7 +55,7 @@ const createPolicies = (pathPolicy: SandboxPathPolicy, options: SandboxOptions):
 
     return {
         capabilities,
-        deniedPaths: pathPolicy.deniedPaths,
+        deniedPaths: pathPolicy.deniedPaths.filter(hasExistingParent),
         network,
         readonlyPaths: pathPolicy.readonlyPaths,
         readwritePaths: pathPolicy.readwritePaths

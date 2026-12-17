@@ -20,7 +20,10 @@ const normalized = (value: string): string => value.replaceAll("\\", "/").toLowe
 
 describe("MXC built-in sensitive policy", () => {
     windowsOnly("refreshes workspace restrictions and includes fixed home credential paths", () => {
-        const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-auto-approve-sensitive-"));
+        const workspace = fs.realpathSync.native(
+            fs.mkdtempSync(path.join(os.tmpdir(), "opencode-auto-approve-sensitive-"))
+        );
+
         const runtime = createMxcRuntime(
             workspace,
             {

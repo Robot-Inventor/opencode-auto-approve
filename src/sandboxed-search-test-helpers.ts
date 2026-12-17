@@ -78,7 +78,7 @@ interface SearchHarness {
 }
 
 const createFixture = (files: Record<string, string> = {}): Fixture => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "sandboxed-search-test-"));
+    const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "sandboxed-search-test-")));
     const workspace = path.join(root, "workspace");
 
     fs.mkdirSync(workspace);
