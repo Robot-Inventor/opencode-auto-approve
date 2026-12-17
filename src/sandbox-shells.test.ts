@@ -25,6 +25,7 @@ describe("MXC shell compatibility", () => {
         const runtime = createMxcRuntime(
             workspace,
             {
+                autoApprove: false,
                 network: "deny",
                 onUnpermittedPath: "deny",
                 readonlyPaths: [],
@@ -53,6 +54,7 @@ describe("MXC shell compatibility", () => {
         const runtime = createMxcRuntime(
             workspace,
             {
+                autoApprove: false,
                 network: "deny",
                 onUnpermittedPath: "deny",
                 readonlyPaths: [],
@@ -78,6 +80,7 @@ describe("MXC shell compatibility", () => {
         const runtime = createMxcRuntime(
             workspace,
             {
+                autoApprove: false,
                 network: "deny",
                 onUnpermittedPath: "deny",
                 readonlyPaths: [],

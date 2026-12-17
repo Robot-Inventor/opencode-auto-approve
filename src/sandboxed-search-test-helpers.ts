@@ -107,6 +107,7 @@ const withSearch = async (
     const runtime = createMxcRuntime(
         fixture.workspace,
         {
+            autoApprove: false,
             network: "deny",
             onUnpermittedPath: "deny",
             readonlyPaths: [],

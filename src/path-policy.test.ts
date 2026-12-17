@@ -24,6 +24,7 @@ describe("createSandboxPathPolicy", () => {
             const policy = createSandboxPathPolicy(
                 workspace,
                 {
+                    autoApprove: false,
                     network: "deny",
                     onUnpermittedPath: "deny",
                     readonlyPaths: ["docs"],
@@ -55,6 +56,7 @@ describe("createSandboxPathPolicy", () => {
             const policy = createSandboxPathPolicy(
                 link,
                 {
+                    autoApprove: false,
                     network: "deny",
                     onUnpermittedPath: "deny",
                     readonlyPaths: [],
@@ -85,6 +87,7 @@ describe("createSandboxPathPolicy", () => {
             const policy = createSandboxPathPolicy(
                 workspace,
                 {
+                    autoApprove: false,
                     network: "deny",
                     onUnpermittedPath: "deny",
                     readonlyPaths: [],

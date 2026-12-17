@@ -44,6 +44,7 @@ const createProtectedRuntime = (fixture: ConfigFixture): MxcRuntime =>
     createMxcRuntime(
         fixture.workspace,
         {
+            autoApprove: false,
             network: "deny",
             onUnpermittedPath: "deny",
             readonlyPaths: [],

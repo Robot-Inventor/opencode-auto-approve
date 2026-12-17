@@ -15,8 +15,8 @@ import {
 } from "./host-command-output";
 import { DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, NO_TIMEOUT_MS, parseInput, resolveTimeout } from "./unsandboxed-input";
 import type { Context } from "@opencode/plugin/promise/plugin";
-import type { ToolContext } from "@opencode/plugin/promise/tool";
 import path from "node:path";
+import { requestPermission } from "./unsandboxed-permission";
 import { shellInvocation } from "./shell";
 
 const TOOL_DESCRIPTION =
@@ -24,6 +24,32 @@ const TOOL_DESCRIPTION =
 
 const TOOL_OPTIONS = {
     codemode: false
+} as const;
+
+const TOOL_INPUT_SCHEMA = {
+    additionalProperties: false,
+    properties: {
+        background: {
+            description:
+                "Run the command in the background and return immediately (useful for dev servers and long-running builds). You do not need to use '&' at the end of the command when using this parameter. You will be notified when it completes. DO NOT poll for completion.",
+            type: "boolean"
+        },
+        command: {
+            description: "Shell command string to execute outside the sandbox",
+            type: "string"
+        },
+        timeout: {
+            description: `Optional timeout in milliseconds. Foreground commands default to ${String(DEFAULT_TIMEOUT_MS)} and move to the background when it expires. Background commands have no timeout when omitted or 0 and are stopped when it expires. Capped at ${String(MAX_TIMEOUT_MS)}.`,
+            minimum: NO_TIMEOUT_MS,
+            type: "integer"
+        },
+        workdir: {
+            description: "Working directory to execute the command in. Defaults to the current workspace directory.",
+            type: "string"
+        }
+    },
+    required: ["command"],
+    type: "object"
 } as const;
 
 interface StartCommandInput {
@@ -49,31 +75,6 @@ interface CommandRunInput {
     watch: WatchBackground;
     watchInput: BackgroundWatchInput;
 }
-
-interface PermissionInput {
-    command: string;
-    context: ToolContext;
-    ctx: Context;
-    cwd: string;
-}
-
-const requestPermission = async (input: PermissionInput): Promise<void> => {
-    await input.ctx.permission.assert({
-        action: "shell_unsandboxed",
-        agent: input.context.agent,
-        metadata: {
-            command: input.command,
-            workdir: input.cwd
-        },
-        resources: [input.command],
-        sessionID: input.context.sessionID,
-        source: {
-            id: input.context.id,
-            messageID: input.context.messageID,
-            type: "tool"
-        }
-    });
-};
 
 const startUnsandboxedCommand = (input: StartCommandInput, shell: string): StartedCommand => {
     const env: NodeJS.ProcessEnv = {
@@ -215,11 +216,15 @@ const registerUnsandboxedShell = async (
                     throw new Error("Background execution is not available in automations.");
                 }
 
+                const shell = resolveShell();
+
                 await requestPermission({
                     command: parsed.command,
                     context,
                     ctx,
-                    cwd
+                    cwd,
+                    shell,
+                    workspace
                 });
 
                 if (context.signal.aborted) return foregroundToolResult(CANCELLED_RESULT, timeoutMs);
@@ -233,7 +238,7 @@ const registerUnsandboxedShell = async (
                         sessionID: context.sessionID,
                         signal: context.signal
                     },
-                    resolveShell()
+                    shell
                 );
 
                 const watchInput: BackgroundWatchInput = {
@@ -255,32 +260,7 @@ const registerUnsandboxedShell = async (
 
                 return parsed.background ? runInBackground(runInput) : runInForeground(runInput);
             },
-            input: {
-                additionalProperties: false,
-                properties: {
-                    background: {
-                        description:
-                            "Run the command in the background and return immediately (useful for dev servers and long-running builds). You do not need to use '&' at the end of the command when using this parameter. You will be notified when it completes. DO NOT poll for completion.",
-                        type: "boolean"
-                    },
-                    command: {
-                        description: "Shell command string to execute outside the sandbox",
-                        type: "string"
-                    },
-                    timeout: {
-                        description: `Optional timeout in milliseconds. Foreground commands default to ${String(DEFAULT_TIMEOUT_MS)} and move to the background when it expires. Background commands have no timeout when omitted or 0 and are stopped when it expires. Capped at ${String(MAX_TIMEOUT_MS)}.`,
-                        minimum: NO_TIMEOUT_MS,
-                        type: "integer"
-                    },
-                    workdir: {
-                        description:
-                            "Working directory to execute the command in. Defaults to the current workspace directory.",
-                        type: "string"
-                    }
-                },
-                required: ["command"],
-                type: "object"
-            },
+            input: TOOL_INPUT_SCHEMA,
             name: "shell_unsandboxed",
             options: TOOL_OPTIONS
         });

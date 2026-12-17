@@ -40,6 +40,13 @@ describe("shell_unsandboxed", () => {
 
         expect(permissionInput.action).toBe("shell_unsandboxed");
         expect(permissionInput.resources).toEqual(["echo unsandboxed-ok"]);
+        expect(permissionInput.metadata).toEqual({
+            command: "echo unsandboxed-ok",
+            shell: process.env["ComSpec"] ?? "cmd.exe",
+            workdir: process.cwd(),
+            workspace: process.cwd()
+        });
+
         expect("save" in permissionInput).toBe(false);
         expect(result.content).toContain("unsandboxed-ok");
         expect(quoted.content).toContain('"hello world"');

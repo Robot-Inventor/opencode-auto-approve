@@ -4,6 +4,7 @@ import { registerUnsandboxedShell } from "./unsandboxed";
 
 interface PermissionInput {
     action?: unknown;
+    metadata?: Record<string, unknown>;
     resources?: unknown;
     save?: unknown;
 }
