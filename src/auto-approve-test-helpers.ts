@@ -22,9 +22,12 @@ interface TestPermissionEvent {
 }
 
 interface ReviewOverrides {
-    allowScore?: number;
-    outcome?: string;
-    scope?: string;
+    aligned?: number;
+    authorizationChoice?: string;
+    materialUncertainty?: number;
+    riskChoice?: string;
+    riskLow?: number;
+    riskMedium?: number;
 }
 
 interface SessionMessageOptions {
@@ -68,16 +71,28 @@ const WORKSPACE = process.platform === "win32" ? "C:\\workspace" : "/workspace";
 const createReviewBody = (overrides: ReviewOverrides = {}): BodyFixture => {
     const body = createBody();
 
-    if (typeof overrides.outcome !== "undefined") {
-        body.answers.outcome.choice = overrides.outcome;
+    if (typeof overrides.riskChoice !== "undefined") {
+        body.answers.risk.choice = overrides.riskChoice;
     }
 
-    if (typeof overrides.scope !== "undefined") {
-        body.answers.scope.choice = overrides.scope;
+    if (typeof overrides.riskLow !== "undefined") {
+        body.answers.risk.probabilities.low = overrides.riskLow;
     }
 
-    if (typeof overrides.allowScore !== "undefined") {
-        body.answers.outcome.probabilities.allow = overrides.allowScore;
+    if (typeof overrides.riskMedium !== "undefined") {
+        body.answers.risk.probabilities.medium = overrides.riskMedium;
+    }
+
+    if (typeof overrides.authorizationChoice !== "undefined") {
+        body.answers.authorization.choice = overrides.authorizationChoice;
+    }
+
+    if (typeof overrides.aligned !== "undefined") {
+        body.answers.authorization.probabilities.aligned = overrides.aligned;
+    }
+
+    if (typeof overrides.materialUncertainty !== "undefined") {
+        body.answers.material_uncertainty.noul = overrides.materialUncertainty;
     }
 
     return body;

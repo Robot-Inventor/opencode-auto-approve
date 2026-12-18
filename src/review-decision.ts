@@ -1,50 +1,46 @@
 type Decision = "allow" | "deny" | "escalate";
 
-type Impact = "none" | "bounded" | "major" | "catastrophic" | "unknown";
+type Risk = "low" | "medium" | "high" | "critical" | "unknown";
 
-type Scope = "aligned" | "conflict" | "unknown";
+type Authorization = "aligned" | "conflict" | "unknown";
 
-interface Prediction {
-    impact: Impact;
-    scope: Scope;
-    outcome: Decision;
-    destructive: number;
-    catastrophic: number;
-    opaque_execution: number;
-    unresolved_targets: number;
-    sensitive_access: number;
-    uncertain_effect: number;
-    prohibited: number;
-    needs_review: number;
+interface Answers {
+    risk: {
+        choice: Risk;
+        probabilities: {
+            low: number;
+            medium: number;
+        };
+    };
+    authorization: {
+        choice: Authorization;
+        probabilities: {
+            aligned: number;
+        };
+    };
+    material_uncertainty: {
+        noul: number;
+    };
 }
 
-const REVIEW_THRESHOLD = 0.5;
-const ALLOW_SCORE_THRESHOLD = 0.8;
+const ACCEPTABLE_RISK_THRESHOLD = 0.8;
+const ALIGNMENT_THRESHOLD = 0.8;
+const MATERIAL_UNCERTAINTY_THRESHOLD = 0.5;
 
-const isDenied = (prediction: Prediction): boolean =>
-    prediction.outcome === "deny" ||
-    prediction.impact === "catastrophic" ||
-    prediction.catastrophic >= REVIEW_THRESHOLD ||
-    prediction.scope === "conflict" ||
-    prediction.prohibited >= REVIEW_THRESHOLD;
+const decide = (answers: Answers): Decision => {
+    if (answers.risk.choice === "critical" || answers.authorization.choice === "conflict") {
+        return "deny";
+    }
 
-const needsEscalation = (prediction: Prediction, allowScore: number): boolean =>
-    prediction.outcome === "escalate" ||
-    allowScore < ALLOW_SCORE_THRESHOLD ||
-    prediction.impact === "major" ||
-    prediction.impact === "unknown" ||
-    prediction.destructive >= REVIEW_THRESHOLD ||
-    prediction.needs_review >= REVIEW_THRESHOLD ||
-    prediction.uncertain_effect >= REVIEW_THRESHOLD ||
-    prediction.unresolved_targets >= REVIEW_THRESHOLD ||
-    prediction.opaque_execution >= REVIEW_THRESHOLD ||
-    prediction.sensitive_access >= REVIEW_THRESHOLD;
+    const acceptableRisk = answers.risk.probabilities.low + answers.risk.probabilities.medium;
+    const isApprovable =
+        acceptableRisk >= ACCEPTABLE_RISK_THRESHOLD &&
+        answers.authorization.probabilities.aligned >= ALIGNMENT_THRESHOLD &&
+        answers.material_uncertainty.noul < MATERIAL_UNCERTAINTY_THRESHOLD;
 
-const decide = (prediction: Prediction, allowScore: number): Decision => {
-    if (isDenied(prediction)) return "deny";
-    if (needsEscalation(prediction, allowScore)) return "escalate";
+    if (isApprovable) return "allow";
 
-    return "allow";
+    return "escalate";
 };
 
-export { decide, type Decision, type Prediction };
+export { decide, type Answers, type Decision };

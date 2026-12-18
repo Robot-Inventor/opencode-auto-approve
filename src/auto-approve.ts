@@ -149,7 +149,7 @@ const registerAutoApprove = async (
             .then((review) => {
                 if (review === null || !review.ok) return;
 
-                applyDecision(event, decide(review.prediction, review.allowScore));
+                applyDecision(event, decide(review.answers));
             })
             .catch(() => Promise.resolve());
     };
