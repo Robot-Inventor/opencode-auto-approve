@@ -1,10 +1,23 @@
+import { type ReviewLog, createReviewLog } from "./review-log";
 import type { Context } from "@opencode/plugin/promise/plugin";
 import { expect } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { platform } from "./platform";
 import { registerUnsandboxedShell } from "./unsandboxed";
 
 const DEFAULT_HOST_SHELL =
     process.platform === "win32" ? (process.env["ComSpec"] ?? "cmd.exe") : platform.shell.resolveHostShell();
+
+const isolateDataDirectory = (): (() => void) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-auto-approve-test-"));
+    process.env["XDG_DATA_HOME"] = root;
+
+    return (): void => {
+        fs.rmSync(root, { force: true, recursive: true });
+    };
+};
 
 interface PermissionInput {
     action?: unknown;
@@ -64,6 +77,7 @@ interface TestHarness {
 interface HarnessOptions {
     automation?: string;
     permissionError?: Error;
+    reviewLog?: ReviewLog | undefined;
     shell?: string;
     signal?: AbortSignal;
 }
@@ -153,7 +167,8 @@ const createHarness = (options: HarnessOptions = {}): TestHarness => {
     const setup = async (): Promise<TestSetup> => {
         const registration = await registerUnsandboxedShell(
             ctx as unknown as Context,
-            () => options.shell ?? DEFAULT_HOST_SHELL
+            () => options.shell ?? DEFAULT_HOST_SHELL,
+            options.reviewLog ?? createReviewLog()
         );
 
         const [tool] = tools;
@@ -207,5 +222,6 @@ export {
     createHarness,
     expectBackgroundStart,
     expectCompletedNotification,
-    expectEscapedCommandNotification
+    expectEscapedCommandNotification,
+    isolateDataDirectory
 };

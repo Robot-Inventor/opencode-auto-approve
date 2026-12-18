@@ -3,6 +3,7 @@ import { type SandboxOptions, loadSandboxOptions, resolveSandboxConfigDirectory 
 import { isSupportedPlatform, platform } from "./platform";
 import type { Context } from "@opencode/plugin/promise/plugin";
 import { Plugin } from "@opencode/plugin";
+import { createReviewLog } from "./review-log";
 import { registerAutoApprove } from "./auto-approve";
 import { registerFileAccessGuard } from "./file-guard";
 import { registerSandboxedSearch } from "./sandboxed-search";
@@ -42,6 +43,7 @@ const setupRegistrations = async (
     let fileGuard: Registration | null = null;
     let searchRegistration: Registration | null = null;
     let autoApproveRegistration: Registration | null = null;
+    const reviewLog = createReviewLog();
 
     try {
         shellHook = await ctx.shell.hook("create.before", (event) => {
@@ -52,7 +54,8 @@ const setupRegistrations = async (
         fileGuard = await registerFileAccessGuard(ctx, runtime.pathPolicy, options.onUnpermittedPath);
         toolRegistration = await registerUnsandboxedShell(
             ctx,
-            () => observedShell ?? platform.shell.resolveHostShell()
+            () => observedShell ?? platform.shell.resolveHostShell(),
+            reviewLog
         );
 
         shellGuidance = await ctx.tool.transform((editor) => {
@@ -62,7 +65,7 @@ const setupRegistrations = async (
         });
 
         searchRegistration = await registerSandboxedSearch(ctx, runtime);
-        autoApproveRegistration = options.autoApprove ? await registerAutoApprove(ctx) : null;
+        autoApproveRegistration = options.autoApprove ? await registerAutoApprove(ctx, { reviewLog }) : null;
     } catch (error) {
         await disposeRegistrations(
             [toolRegistration, shellGuidance, searchRegistration, autoApproveRegistration, shellHook, fileGuard],

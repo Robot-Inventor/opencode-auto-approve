@@ -10,7 +10,7 @@ type JsonMetadataValue = boolean | null | number | string;
 
 interface ToolResponse {
     content: string;
-    metadata: Record<string, JsonMetadataValue>;
+    metadata: Record<string, unknown>;
 }
 
 interface BackgroundWatchInput {

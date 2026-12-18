@@ -1,6 +1,7 @@
 import { DEFAULT_HOST_SHELL, createHarness } from "./unsandboxed-test-helpers";
 import { afterAll, describe, expect, test } from "vitest";
 import { Error as ToolError } from "@opencode/plugin/promise/tool";
+import { createReviewLog } from "./review-log";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -16,6 +17,9 @@ const PREVIEW_LIMIT_KIBIBYTES = 50;
 const PREVIEW_LIMIT_BYTES = PREVIEW_LIMIT_KIBIBYTES * BYTES_PER_KIBIBYTE;
 const TEST_DATA_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-auto-approve-test-"));
 const USER_REJECTION_MESSAGE = "The user rejected execution of this command.";
+const TEST_SESSION_ID = "ses_test";
+const TEST_CALL_ID = "call_test";
+const SUCCESS_EXIT_CODE = 0;
 
 process.env["XDG_DATA_HOME"] = TEST_DATA_ROOT;
 
@@ -115,6 +119,110 @@ describe("shell_unsandboxed", () => {
         },
         TEST_TIMEOUT_MS
     );
+});
+
+describe("shell_unsandboxed review log metadata", () => {
+    supportedPlatform("attaches a successful review record to completed tool metadata", async () => {
+        const reviewLog = createReviewLog();
+        const record = {
+            decision: "allow",
+            ok: true,
+            response: {
+                model: "jev-1.16.0"
+            }
+        } as const;
+
+        const { setup, toolContext } = createHarness({ reviewLog });
+        const { registration, tool } = await setup();
+
+        reviewLog.record(TEST_SESSION_ID, TEST_CALL_ID, record);
+
+        const result = await tool.execute({ command: "echo reviewed" }, toolContext);
+
+        expect(result.metadata?.["autoApprove"]).toEqual(record);
+        expect(result.metadata?.["exitCode"]).toBe(SUCCESS_EXIT_CODE);
+        expect(reviewLog.take(TEST_SESSION_ID, TEST_CALL_ID)).toBeUndefined();
+
+        await registration.dispose();
+    });
+
+    supportedPlatform("attaches a failed review record to completed tool metadata", async () => {
+        const reviewLog = createReviewLog();
+        const record = {
+            failure: {
+                reason: "timeout"
+            },
+            ok: false
+        } as const;
+
+        const { setup, toolContext } = createHarness({ reviewLog });
+        const { registration, tool } = await setup();
+
+        reviewLog.record(TEST_SESSION_ID, TEST_CALL_ID, record);
+
+        const result = await tool.execute({ command: "echo reviewed" }, toolContext);
+
+        expect(result.metadata?.["autoApprove"]).toEqual(record);
+
+        await registration.dispose();
+    });
+});
+
+describe("shell_unsandboxed review log error metadata", () => {
+    supportedPlatform("attaches the review record to permission denial errors", async () => {
+        const reviewLog = createReviewLog();
+        const record = {
+            decision: "deny",
+            ok: true,
+            response: {
+                model: "jev-1.16.0"
+            }
+        } as const;
+
+        const rejection = new ToolError({ message: "The command was rejected by an automated review." });
+        const { setup, toolContext } = createHarness({ permissionError: rejection, reviewLog });
+        const { registration, tool } = await setup();
+
+        reviewLog.record(TEST_SESSION_ID, TEST_CALL_ID, record);
+
+        const error = await captureRejection(tool.execute({ command: "echo reviewed" }, toolContext));
+
+        expect(error).toBeInstanceOf(ToolError);
+        if (!(error instanceof ToolError)) throw new Error("rejection was not a tool error");
+
+        expect(error.message).toBe(rejection.message);
+        expect(error.metadata?.["autoApprove"]).toEqual(record);
+
+        await registration.dispose();
+    });
+
+    supportedPlatform("preserves unexpected errors while attaching the review record", async () => {
+        const reviewLog = createReviewLog();
+        const record = {
+            failure: {
+                detail: "unavailable",
+                reason: "context_error"
+            },
+            ok: false
+        } as const;
+
+        const rejection = new Error("unexpected permission failure");
+        const { setup, toolContext } = createHarness({ permissionError: rejection, reviewLog });
+        const { registration, tool } = await setup();
+
+        reviewLog.record(TEST_SESSION_ID, TEST_CALL_ID, record);
+
+        const error = await captureRejection(tool.execute({ command: "echo reviewed" }, toolContext));
+
+        expect(error).toBeInstanceOf(ToolError);
+        if (!(error instanceof ToolError)) throw new Error("rejection was not a tool error");
+
+        expect(error.message).toBe(rejection.message);
+        expect(error.metadata?.["autoApprove"]).toEqual(record);
+        expect(error.error).toBe(rejection);
+
+        await registration.dispose();
+    });
 });
 
 describe("shell_unsandboxed permission rejections", () => {

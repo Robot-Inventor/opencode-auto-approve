@@ -1,5 +1,6 @@
 import { type AutoApproveRuntime, registerAutoApprove } from "./auto-approve";
 import { type BodyFixture, createBody } from "./jev-client-test-helpers";
+import { type ReviewLog, createReviewLog } from "./review-log";
 import type { SessionContextMessage, SessionToolPart } from "./review-context";
 import { TEST_KEY, createJsonResponse } from "./fetch-test-helpers";
 import type { Context } from "@opencode/plugin/promise/plugin";
@@ -49,7 +50,8 @@ type HookCallback = (event: TestPermissionEvent) => Promise<void> | void;
 interface HarnessOptions {
     context?: ((sessionID: string) => Promise<readonly SessionContextMessage[]>) | undefined;
     messages?: readonly SessionContextMessage[] | undefined;
-    runtime?: AutoApproveRuntime | undefined;
+    reviewLog?: ReviewLog | undefined;
+    runtime?: Partial<AutoApproveRuntime> | undefined;
 }
 
 interface Harness {
@@ -57,6 +59,7 @@ interface Harness {
     isDisposed: () => boolean;
     register: () => Promise<{ dispose(): Promise<void> }>;
     requests: RequestInit[];
+    reviewLog: ReviewLog;
 }
 
 const DEFAULT_USER_TEXT = "Delete the temporary file";
@@ -177,6 +180,7 @@ const createHarness = (options: HarnessOptions = {}): Harness => {
     let observedCallback: HookCallback | null = null;
     let disposed = false;
     const requests: RequestInit[] = [];
+    const reviewLog = options.reviewLog ?? createReviewLog();
     const context =
         options.context ??
         ((): Promise<readonly SessionContextMessage[]> => Promise.resolve(options.messages ?? createSessionMessages()));
@@ -194,7 +198,8 @@ const createHarness = (options: HarnessOptions = {}): Harness => {
             }
 
             return baseFetch(input, init);
-        }
+        },
+        reviewLog
     };
 
     const ctx = {
@@ -227,7 +232,8 @@ const createHarness = (options: HarnessOptions = {}): Harness => {
         },
         isDisposed: () => disposed,
         register: () => registerAutoApprove(ctx, runtime),
-        requests
+        requests,
+        reviewLog
     };
 };
 
@@ -240,6 +246,7 @@ export {
     createReviewBody,
     createSessionMessages,
     type ConcurrentMessages,
+    type Harness,
     type HarnessOptions,
     type TestPermissionEvent
 };

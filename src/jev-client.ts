@@ -1,6 +1,7 @@
 /* eslint-disable eslint-core-js/camelcase */
 import { JEV_ENDPOINT, JEV_MODEL, JEV_TIMEOUT_MS, REVIEW_QUESTIONS, type ReviewState } from "./jev-policy";
 import type { Answers } from "./review-decision";
+import type { ReviewFailure } from "./review-log";
 import { type } from "arktype";
 
 type JevFetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -15,12 +16,16 @@ type JevReviewResult =
     | {
           ok: true;
           answers: Answers;
+          response: unknown;
       }
     | {
           ok: false;
+          failure: ReviewFailure;
       };
 
 const RATIO = "number >= 0 & number <= 1";
+const MAX_FAILURE_BODY_LENGTH = 4_096;
+const BODY_START = 0;
 
 const noulAnswerSchema = type({
     noul: RATIO,
@@ -53,6 +58,69 @@ const jevResponseSchema = type({
     model: "string"
 });
 
+const truncateFailureBody = (body: string): string => body.slice(BODY_START, MAX_FAILURE_BODY_LENGTH);
+
+const failure = (details: ReviewFailure): JevReviewResult => ({
+    failure: details,
+    ok: false
+});
+
+type ParsedJson = { ok: true; value: unknown } | { ok: false };
+
+const parseJson = (body: string): ParsedJson => {
+    try {
+        return {
+            ok: true,
+            value: JSON.parse(body)
+        };
+    } catch {
+        return {
+            ok: false
+        };
+    }
+};
+
+const interpretResponse = (response: Response, body: string): JevReviewResult => {
+    if (!response.ok) {
+        return failure({
+            body: truncateFailureBody(body),
+            reason: "http_error",
+            status: response.status
+        });
+    }
+
+    const parsed = parseJson(body);
+
+    if (!parsed.ok) {
+        return failure({
+            body: truncateFailureBody(body),
+            reason: "invalid_json"
+        });
+    }
+
+    const validated = jevResponseSchema(parsed.value);
+
+    if (validated instanceof type.errors) {
+        return failure({
+            body: truncateFailureBody(body),
+            reason: "schema_mismatch"
+        });
+    }
+
+    if (validated.model !== JEV_MODEL) {
+        return failure({
+            body: truncateFailureBody(body),
+            reason: "model_mismatch"
+        });
+    }
+
+    return {
+        answers: validated.answers,
+        ok: true,
+        response: parsed.value
+    };
+};
+
 const requestJevReview = async (state: ReviewState, options: JevClientOptions): Promise<JevReviewResult> => {
     const controller = new AbortController();
     const timeoutMs = options.timeoutMs ?? JEV_TIMEOUT_MS;
@@ -77,35 +145,13 @@ const requestJevReview = async (state: ReviewState, options: JevClientOptions): 
             signal: controller.signal
         });
 
-        if (!response.ok) {
-            return {
-                ok: false
-            };
-        }
+        const body = await response.text();
 
-        const parsed: unknown = await response.json();
-        const validated = jevResponseSchema(parsed);
-
-        if (validated instanceof type.errors) {
-            return {
-                ok: false
-            };
-        }
-
-        if (validated.model !== JEV_MODEL) {
-            return {
-                ok: false
-            };
-        }
-
-        return {
-            answers: validated.answers,
-            ok: true
-        };
+        return interpretResponse(response, body);
     } catch {
-        return {
-            ok: false
-        };
+        return failure({
+            reason: controller.signal.aborted ? "timeout" : "network_error"
+        });
     } finally {
         clearTimeout(timer);
     }
