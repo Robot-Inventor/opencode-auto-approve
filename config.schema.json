@@ -6,7 +6,26 @@
             "type": "string"
         },
         "autoApprove": {
-            "type": "boolean",
+            "anyOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "onEscalate": {
+                            "type": "string",
+                            "enum": ["ask", "deny"],
+                            "default": "ask"
+                        }
+                    },
+                    "required": ["enabled"],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "boolean"
+                }
+            ],
             "default": false
         },
         "network": {

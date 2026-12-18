@@ -11,6 +11,7 @@ import path from "node:path";
 interface AutoApproveRuntime {
     apiKey?: string;
     fetchImpl?: JevFetch;
+    onEscalate?: "ask" | "deny";
     reviewLog: ReviewLog;
     timeoutMs?: number;
 }
@@ -123,6 +124,9 @@ const buildDenialMessage = (answers: Answers): string => {
     return `The command was rejected by an automated review because ${reasons.join(" and ")}.`;
 };
 
+const ESCALATION_DENIAL_MESSAGE =
+    "The command was rejected by an automated review because its safety and authorization could not be confirmed.";
+
 const applyDecision = (event: PermissionEvaluation, answers: Answers, decision: Decision): void => {
     if (decision === "allow") {
         event.effect = "allow";
@@ -139,6 +143,7 @@ const registerAutoApprove = async (
     const apiKey = runtime.apiKey ?? process.env["TYPESAFE_API_KEY"] ?? "";
     const fetchImpl = runtime.fetchImpl ?? fetch;
     const { reviewLog } = runtime;
+    const onEscalate = runtime.onEscalate ?? "ask";
     const timeoutMs = runtime.timeoutMs ?? JEV_TIMEOUT_MS;
     const hostEnvironment = {
         home: os.homedir(),
@@ -183,7 +188,12 @@ const registerAutoApprove = async (
                         response: review.response
                     });
 
-                    applyDecision(event, review.answers, decision);
+                    if (decision === "escalate" && onEscalate === "deny") {
+                        event.effect = "deny";
+                        event.message = ESCALATION_DENIAL_MESSAGE;
+                    } else {
+                        applyDecision(event, review.answers, decision);
+                    }
 
                     return;
                 }

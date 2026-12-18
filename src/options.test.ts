@@ -178,12 +178,76 @@ describe("loadSandboxOptions validation", () => {
         expect(() => loadSandboxOptions(directory)).toThrow("readWritePaths must be removed");
     });
 
+    test("rejects invalid autoApprove options", () => {
+        const directory = createConfigDirectory();
+
+        fs.writeFileSync(
+            path.join(directory, "config.json"),
+            JSON.stringify({
+                autoApprove: {
+                    enabled: true,
+                    onEscalate: "allow"
+                }
+            }),
+            "utf8"
+        );
+
+        expect(() => loadSandboxOptions(directory)).toThrow('onEscalate must be "ask" or "deny"');
+    });
+
     test("rejects a config candidate path that exists but cannot be read as a file", () => {
         const directory = createConfigDirectory();
 
         fs.mkdirSync(path.join(directory, "config.json"));
 
         expect(() => loadSandboxOptions(directory)).toThrow("EISDIR");
+    });
+});
+
+describe("loadSandboxOptions autoApprove", () => {
+    test("reads escalation settings from an object", () => {
+        const directory = createConfigDirectory();
+
+        fs.writeFileSync(
+            path.join(directory, "config.json"),
+            JSON.stringify({
+                autoApprove: {
+                    enabled: true,
+                    onEscalate: "deny"
+                }
+            }),
+            "utf8"
+        );
+
+        expect(loadSandboxOptions(directory)).toEqual({
+            ...DEFAULT_OPTIONS,
+            autoApprove: {
+                enabled: true,
+                onEscalate: "deny"
+            }
+        });
+    });
+
+    test("defaults onEscalate to ask when autoApprove is an object without it", () => {
+        const directory = createConfigDirectory();
+
+        fs.writeFileSync(
+            path.join(directory, "config.json"),
+            JSON.stringify({
+                autoApprove: {
+                    enabled: true
+                }
+            }),
+            "utf8"
+        );
+
+        expect(loadSandboxOptions(directory)).toEqual({
+            ...DEFAULT_OPTIONS,
+            autoApprove: {
+                enabled: true,
+                onEscalate: "ask"
+            }
+        });
     });
 });
 
