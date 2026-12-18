@@ -1,5 +1,15 @@
 # opencode-auto-approve
 
+## 0.6.0
+
+### Minor Changes
+
+- [#39](https://github.com/Robot-Inventor/opencode-auto-approve/pull/39) [`cb4b389`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/cb4b38909e7efab029ce8dbc114d077dcc7878c5) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - feat: explain command denial reasons
+
+### Patch Changes
+
+- [#42](https://github.com/Robot-Inventor/opencode-auto-approve/pull/42) [`3d101b6`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/3d101b6048041d52bb4cc96c2d8c8d5fa140254f) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - fix: skip restriction scans of broad workspaces
+
 ## 0.5.0
 
 ### Minor Changes
