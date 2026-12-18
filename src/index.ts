@@ -64,8 +64,21 @@ const setupRegistrations = async (
             });
         });
 
+        const autoApprove =
+            typeof options.autoApprove === "boolean"
+                ? {
+                      enabled: options.autoApprove,
+                      onEscalate: "ask" as const
+                  }
+                : options.autoApprove;
+
         searchRegistration = await registerSandboxedSearch(ctx, runtime);
-        autoApproveRegistration = options.autoApprove ? await registerAutoApprove(ctx, { reviewLog }) : null;
+        autoApproveRegistration = autoApprove.enabled
+            ? await registerAutoApprove(ctx, {
+                  onEscalate: autoApprove.onEscalate,
+                  reviewLog
+              })
+            : null;
     } catch (error) {
         await disposeRegistrations(
             [toolRegistration, shellGuidance, searchRegistration, autoApproveRegistration, shellHook, fileGuard],

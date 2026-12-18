@@ -4,10 +4,16 @@ import os from "node:os";
 import path from "node:path";
 import { type } from "arktype";
 
+const autoApproveOptionsSchema = type({
+    "+": "reject",
+    enabled: "boolean",
+    onEscalate: type("'ask' | 'deny'").default("ask")
+});
+
 const sandboxOptionsSchema = type({
     "$schema?": "string",
     "+": "reject",
-    autoApprove: type("boolean").default(false),
+    autoApprove: type("boolean").or(autoApproveOptionsSchema).default(false),
     network: type("'deny' | 'allow'").default("deny"),
     onUnpermittedPath: type("'deny' | 'ask' | 'allow'").default("deny"),
     readonlyPaths: type("string[]").default(() => []),

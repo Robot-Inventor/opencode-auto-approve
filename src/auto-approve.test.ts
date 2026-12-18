@@ -163,6 +163,33 @@ describe("registerAutoApprove decisions", () => {
         expect(events.map((event) => event.effect)).toEqual(["ask", "ask", "ask"]);
         expect(events.every((event) => typeof event.message === "undefined")).toBe(true);
     });
+
+    test("denies instead of asking when escalation is configured to deny", async () => {
+        const harness = createHarness({
+            runtime: {
+                fetchImpl: () =>
+                    Promise.resolve(
+                        createJsonResponse(
+                            createReviewBody({
+                                riskLow: BELOW_RISK_THRESHOLD
+                            })
+                        )
+                    ),
+                onEscalate: "deny"
+            }
+        });
+
+        await harness.register();
+
+        const event = createEvent();
+
+        await harness.callback()(event);
+
+        expect(event.effect).toBe("deny");
+        expect(event.message).toBe(
+            "The command was rejected by an automated review because its safety and authorization could not be confirmed."
+        );
+    });
 });
 
 describe("registerAutoApprove denial reasons", () => {
