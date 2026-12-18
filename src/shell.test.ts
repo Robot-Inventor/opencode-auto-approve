@@ -1,16 +1,12 @@
 import { describe, expect, test } from "vitest";
-import {
-    quoteWindowsArgument,
-    resolveHostShell,
-    resolveRipgrepExecutable,
-    resolveSandboxShell,
-    shellInvocation
-} from "./shell";
+import { quotePosixArgument, quoteWindowsArgument, shellInvocation } from "./shell";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { platform } from "./platform";
 
 const windowsOnly = process.platform === "win32" ? test : test.skip;
+const linuxOnly = process.platform === "linux" ? test : test.skip;
 
 const restoreEnvironment = (key: string, value: string | undefined): void => {
     if (typeof value === "undefined") {
@@ -51,17 +47,26 @@ describe("shell helpers", () => {
         expect(quoteWindowsArgument("C:\\Program Files\\tool.exe")).toBe('"C:\\Program Files\\tool.exe"');
     });
 
+    test("quotes POSIX shell arguments", () => {
+        expect(quotePosixArgument("plain")).toBe("plain");
+        expect(quotePosixArgument("with space")).toBe("'with space'");
+        expect(quotePosixArgument("it's")).toBe("'it'\\''s'");
+        expect(quotePosixArgument("")).toBe("''");
+    });
+});
+
+describe("Windows shell resolution", () => {
     windowsOnly("avoids packaged app paths when resolving the sandbox shell", () => {
         const packaged = "C:\\Program Files\\WindowsApps\\Microsoft.PowerShell_7.7.1.0_x64__test\\pwsh.exe";
-        const resolved = resolveSandboxShell(packaged);
+        const resolved = platform.shell.resolveSandboxShell(packaged);
 
         expect(resolved).not.toBe(packaged);
         expect(resolved.toLowerCase().split("\\")).not.toContain("windowsapps");
-        expect(typeof resolveHostShell()).toBe("string");
+        expect(typeof platform.shell.resolveHostShell()).toBe("string");
     });
 
     windowsOnly("rejects unsupported sandbox shells", () => {
-        expect(() => resolveSandboxShell("C:\\Program Files\\Git\\bin\\bash.exe")).toThrow(
+        expect(() => platform.shell.resolveSandboxShell("C:\\Program Files\\Git\\bin\\bash.exe")).toThrow(
             "Unsupported shell for the MXC sandbox"
         );
     });
@@ -81,7 +86,7 @@ describe("shell helpers", () => {
         process.env["OPENCODE_RIPGREP_PATH"] = configuredRipgrep;
 
         try {
-            expect(resolveRipgrepExecutable()).toBe(configuredRipgrep);
+            expect(platform.shell.resolveRipgrepExecutable()).toBe(configuredRipgrep);
         } finally {
             restoreEnvironment("PATH", originalPath);
             restoreEnvironment("OPENCODE_RIPGREP_PATH", originalConfigured);
@@ -104,10 +109,49 @@ describe("shell helpers", () => {
         delete process.env["OPENCODE_RIPGREP_PATH"];
 
         try {
-            expect(resolveRipgrepExecutable()).toBe(cached);
+            expect(platform.shell.resolveRipgrepExecutable()).toBe(cached);
         } finally {
             restoreEnvironment("PATH", originalPath);
             restoreEnvironment("XDG_CACHE_HOME", originalCache);
+            restoreEnvironment("OPENCODE_RIPGREP_PATH", originalConfigured);
+            fs.rmSync(root, { force: true, recursive: true });
+        }
+    });
+});
+
+describe("Linux shell resolution", () => {
+    linuxOnly("accepts POSIX sandbox shells and rejects incompatible shells", () => {
+        expect(platform.shell.resolveSandboxShell("/bin/bash")).toBe("/bin/bash");
+        expect(platform.shell.resolveSandboxShell("/usr/bin/zsh")).toBe("/usr/bin/zsh");
+        expect(platform.shell.resolveSandboxShell("/usr/bin/fish")).toBe("/usr/bin/fish");
+        expect(platform.shell.resolveSandboxShell("/bin/ksh")).toBe("/bin/ksh");
+        expect(platform.shell.resolveSandboxShell("/bin/ash")).toBe("/bin/ash");
+
+        expect(() => platform.shell.resolveSandboxShell("/usr/bin/pwsh")).toThrow(
+            "Unsupported shell for the MXC sandbox"
+        );
+
+        expect(() => platform.shell.resolveSandboxShell("cmd.exe")).toThrow("Unsupported shell for the MXC sandbox");
+    });
+
+    linuxOnly("prefers OPENCODE_RIPGREP_PATH over rg on PATH", () => {
+        const originalPath = process.env["PATH"];
+        const originalConfigured = process.env["OPENCODE_RIPGREP_PATH"];
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-ripgrep-override-test-"));
+        const pathDirectory = path.join(root, "path");
+        const pathRipgrep = path.join(pathDirectory, "rg");
+        const configuredRipgrep = path.join(root, "configured-rg");
+
+        fs.mkdirSync(pathDirectory);
+        fs.writeFileSync(pathRipgrep, "", "utf8");
+        fs.writeFileSync(configuredRipgrep, "", "utf8");
+        process.env["PATH"] = pathDirectory;
+        process.env["OPENCODE_RIPGREP_PATH"] = configuredRipgrep;
+
+        try {
+            expect(platform.shell.resolveRipgrepExecutable()).toBe(configuredRipgrep);
+        } finally {
+            restoreEnvironment("PATH", originalPath);
             restoreEnvironment("OPENCODE_RIPGREP_PATH", originalConfigured);
             fs.rmSync(root, { force: true, recursive: true });
         }

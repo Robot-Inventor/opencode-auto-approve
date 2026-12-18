@@ -1,10 +1,13 @@
+import { DEFAULT_HOST_SHELL, createHarness } from "./unsandboxed-test-helpers";
 import { afterAll, describe, expect, test } from "vitest";
-import { createHarness } from "./unsandboxed-test-helpers";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const windowsOnly = process.platform === "win32" ? test : test.skip;
+const supportedPlatform = process.platform === "win32" || process.platform === "linux" ? test : test.skip;
+const isWindows = process.platform === "win32";
+const cancelCommand = isWindows ? "ping -n 5 127.0.0.1 >nul & echo aborted" : "sleep 5; echo done";
+const CANCEL_EXIT_TIMEOUT_MS = 3_000;
 const TEST_TIMEOUT_MS = 15_000;
 const SHORT_TIMEOUT_MS = 100;
 const BYTES_PER_KIBIBYTE = 1024;
@@ -19,7 +22,7 @@ afterAll(() => {
 });
 
 describe("shell_unsandboxed", () => {
-    windowsOnly("registers shell_unsandboxed as a direct tool", async () => {
+    supportedPlatform("registers shell_unsandboxed as a direct tool", async () => {
         const { setup } = createHarness();
         const { registration, tool } = await setup();
 
@@ -28,7 +31,7 @@ describe("shell_unsandboxed", () => {
         await registration.dispose();
     });
 
-    windowsOnly("requests permission and executes the command", async () => {
+    supportedPlatform("requests permission and executes the command", async () => {
         const { permissions, setup, toolContext } = createHarness();
         const { registration, tool } = await setup();
 
@@ -42,26 +45,27 @@ describe("shell_unsandboxed", () => {
         expect(permissionInput.resources).toEqual(["echo unsandboxed-ok"]);
         expect(permissionInput.metadata).toEqual({
             command: "echo unsandboxed-ok",
-            shell: process.env["ComSpec"] ?? "cmd.exe",
+            shell: DEFAULT_HOST_SHELL,
             workdir: process.cwd(),
             workspace: process.cwd()
         });
 
         expect("save" in permissionInput).toBe(false);
         expect(result.content).toContain("unsandboxed-ok");
-        expect(quoted.content).toContain('"hello world"');
+        expect(quoted.content).toContain(isWindows ? '"hello world"' : "hello world");
         expect(quoted.content).not.toContain('\\"');
 
         await registration.dispose();
     });
 
-    windowsOnly(
+    supportedPlatform(
         "cancels a running foreground command when aborted",
         async () => {
             const controller = new AbortController();
             const { setup, toolContext } = createHarness({ signal: controller.signal });
             const { registration, tool } = await setup();
-            const execution = tool.execute({ command: "ping -n 5 127.0.0.1 >nul & echo aborted" }, toolContext);
+            const execution = tool.execute({ command: cancelCommand }, toolContext);
+            const startedAt = Date.now();
 
             setTimeout(() => {
                 controller.abort();
@@ -72,12 +76,16 @@ describe("shell_unsandboxed", () => {
             expect(result.content).toContain("Command cancelled.");
             expect(result.metadata?.["cancelled"]).toBe(true);
 
+            if (!isWindows) {
+                expect(Date.now() - startedAt).toBeLessThan(CANCEL_EXIT_TIMEOUT_MS);
+            }
+
             await registration.dispose();
         },
         TEST_TIMEOUT_MS
     );
 
-    windowsOnly(
+    supportedPlatform(
         "keeps the output file referenced by a truncated foreground result",
         async () => {
             const { setup, toolContext } = createHarness();

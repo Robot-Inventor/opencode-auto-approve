@@ -2,9 +2,10 @@ import { afterAll, describe, expect, test } from "vitest";
 import type { Context } from "@opencode/plugin/promise/plugin";
 import os from "node:os";
 import path from "node:path";
+import { platform } from "./platform";
 import plugin from "./index";
 
-const windowsOnly = process.platform === "win32" ? test : test.skip;
+const supportedPlatform = process.platform === "win32" || process.platform === "linux" ? test : test.skip;
 const originalXdgConfigHome = process.env["XDG_CONFIG_HOME"];
 
 process.env["XDG_CONFIG_HOME"] = path.join(os.tmpdir(), `opencode-auto-approve-plugin-config-${String(process.pid)}`);
@@ -18,7 +19,7 @@ afterAll(() => {
 });
 
 describe("plugin lifecycle", () => {
-    windowsOnly("disposes the shell hook and tool registration on cleanup", async () => {
+    supportedPlatform("disposes the shell hook and tool registration on cleanup", async () => {
         let hookDisposed = false;
         let permissionDisposed = false;
         let toolDisposed = false;
@@ -107,7 +108,7 @@ describe("plugin lifecycle", () => {
         expect(toolAdded).toBe(true);
         expect(updatedTools).toEqual(expect.arrayContaining(["grep", "glob", "shell"]));
         expect(shellTool.description).toBe(
-            "Original shell description\n\nThis tool runs inside the Windows sandbox. Always try this tool first for shell commands. If the sandbox blocks a command, use shell_unsandboxed instead; it runs directly on the host and requires user approval."
+            `Original shell description\n\nThis tool runs inside the ${platform.displayName} sandbox. Always try this tool first for shell commands. If the sandbox blocks a command, use shell_unsandboxed instead; it runs directly on the host and requires user approval.`
         );
 
         expect(hookDisposed).toBe(true);

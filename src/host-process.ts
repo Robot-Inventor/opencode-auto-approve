@@ -220,6 +220,7 @@ const createState = (
         cancelled: false,
         child: spawn(options.command, options.args, {
             cwd: options.cwd,
+            detached: process.platform !== "win32",
             env: options.env,
             stdio: ["ignore", "pipe", "pipe"],
             windowsHide: true

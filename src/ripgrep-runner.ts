@@ -3,8 +3,8 @@ import type { HostProcessResult } from "./host-process";
 import type { MxcRuntime } from "./sandbox";
 import { isAlwaysBlockedPathPair } from "./sensitive-paths";
 import path from "node:path";
+import { platform } from "./platform";
 import { resolveRealPath } from "./path-policy";
-import { resolveRipgrepExecutable } from "./shell";
 
 const SEARCH_TIMEOUT_MS = 30_000;
 const MILLISECONDS_PER_SECOND = 1000;
@@ -14,7 +14,6 @@ const EXIT_ERROR = 2;
 const EMPTY = "";
 const FILE_NOT_FOUND_OS_ERROR = 2;
 const PATH_NOT_FOUND_OS_ERROR = 3;
-const NOT_DIRECTORY_OS_ERROR = 267;
 const INVALID_GLOB_PREFIX = /^(?:rg: )?error parsing glob /u;
 const OS_ERROR_PATTERN = /\(os error (?<code>\d+)\)/u;
 const INVALID_REGEX_MESSAGES = ["regex parse error", "error parsing regex"] as const;
@@ -69,7 +68,7 @@ const validatePathError = (result: HostProcessResult, options: ValidateExitOptio
         throw new Error(`Search path does not exist: ${options.displayPath}`);
     }
 
-    if (code === NOT_DIRECTORY_OS_ERROR) {
+    if (code !== null && platform.notDirectoryErrorCodes.includes(code)) {
         throw new Error(`Search path is not a directory: ${options.displayPath}`);
     }
 
@@ -112,7 +111,7 @@ const validateExit = (result: HostProcessResult, options: ValidateExitOptions): 
 };
 
 const runRipgrep = async (options: RipgrepRunOptions): Promise<HostProcessResult> => {
-    const executable = resolveRipgrepExecutable();
+    const executable = platform.shell.resolveRipgrepExecutable();
     const result = await options.runtime.run({
         args: options.args,
         cwd: options.cwd,

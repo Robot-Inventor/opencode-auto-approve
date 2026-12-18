@@ -7,9 +7,8 @@ const BACKSLASH_INCREMENT = 1;
 const BACKSLASH_ESCAPE_MULTIPLIER = 2;
 const QUOTE_ESCAPE_EXTRA = 1;
 const WINDOWS_APPS_DIRECTORY = "windowsapps";
-const SUPPORTED_SANDBOX_SHELLS = ["cmd", "powershell", "pwsh"] as const;
 const CACHED_RIPGREP_DIRECTORY = /^\d+\.\d+\.\d+(?:-[0-9a-f]{16})?$/u;
-const CACHED_RIPGREP_NAME = "rg.exe";
+const POSIX_SAFE_ARGUMENT = /^[A-Za-z0-9_@%+=:,./-]+$/u;
 
 const isAccessDenied = (error: unknown): boolean =>
     typeof error === "object" && error !== null && "code" in error && error.code === "EACCES";
@@ -87,6 +86,12 @@ const quoteWindowsArgument = (value: string): string => {
     return `${result}${"\\".repeat(backslashes * BACKSLASH_ESCAPE_MULTIPLIER)}"`;
 };
 
+const quotePosixArgument = (value: string): string => {
+    if (POSIX_SAFE_ARGUMENT.test(value)) return value;
+
+    return `'${value.replaceAll("'", "'\\''")}'`;
+};
+
 const findOnPath = (executable: string, skipPackagedApps = false): string | null => {
     const pathValue = process.env["PATH"] ?? process.env["Path"] ?? "";
     const directories = pathValue
@@ -99,58 +104,18 @@ const findOnPath = (executable: string, skipPackagedApps = false): string | null
     return match ?? null;
 };
 
-const resolveSandboxShell = (shell: string): string => {
-    const name = shellBaseName(shell);
-    const supported = SUPPORTED_SANDBOX_SHELLS.some((candidate) => candidate === name);
-
-    if (!supported) {
-        throw new Error(`Unsupported shell for the MXC sandbox: ${shell}. Only cmd.exe and PowerShell are supported.`);
-    }
-
-    if (!isPackagedAppPath(shell)) return shell;
-
-    if (name === "pwsh") {
-        const { ProgramFiles } = process.env;
-
-        if (typeof ProgramFiles !== "undefined") {
-            const installed = path.join(ProgramFiles, "PowerShell", "7", "pwsh.exe");
-
-            if (isFile(installed)) return installed;
-        }
-
-        const unpackaged = findOnPath("pwsh.exe", true);
-
-        if (unpackaged !== null) return unpackaged;
-    }
-
-    if (name === "pwsh" || name === "powershell") {
-        const systemRoot = process.env["SystemRoot"] ?? "C:\\Windows";
-        const windowsPowerShell = path.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-
-        if (isFile(windowsPowerShell)) return windowsPowerShell;
-    }
-
-    return shell;
-};
-
-const findGitBash = (): string | null => {
-    const git = findOnPath("git.exe");
-
-    if (git === null) return null;
-
-    const bash = path.join(git, "..", "..", "bin", "bash.exe");
-
-    return isFile(bash) ? path.resolve(bash) : null;
-};
-
-const resolveExecutable = (file: string): string | null => {
+const findExecutable = (file: string, extensionFallback?: string): string | null => {
     if (file.includes("/") || file.includes("\\")) {
         const candidate = path.resolve(file);
 
         return isFile(candidate) ? candidate : null;
     }
 
-    return findOnPath(file) ?? findOnPath(`${file}.exe`);
+    const direct = findOnPath(file);
+
+    if (direct !== null) return direct;
+
+    return typeof extensionFallback === "string" ? findOnPath(`${file}${extensionFallback}`) : null;
 };
 
 const readCachedEntries = (directory: string): fs.Dirent[] | null => {
@@ -161,12 +126,16 @@ const readCachedEntries = (directory: string): fs.Dirent[] | null => {
     }
 };
 
-const cachedRipgrepCandidate = (root: string, entry: fs.Dirent): { mtimeMs: number; path: string } | null => {
+const cachedRipgrepCandidate = (
+    root: string,
+    entry: fs.Dirent,
+    executableName: string
+): { mtimeMs: number; path: string } | null => {
     const isCachedVersion = entry.isDirectory() && CACHED_RIPGREP_DIRECTORY.test(entry.name);
 
     if (!isCachedVersion) return null;
 
-    const candidate = path.join(root, entry.name, CACHED_RIPGREP_NAME);
+    const candidate = path.join(root, entry.name, executableName);
 
     try {
         const stats = fs.statSync(candidate);
@@ -182,7 +151,7 @@ const cachedRipgrepCandidate = (root: string, entry: fs.Dirent): { mtimeMs: numb
     }
 };
 
-const findCachedRipgrep = (): string | null => {
+const findCachedRipgrep = (executableName: string): string | null => {
     const cacheHome = process.env["XDG_CACHE_HOME"] ?? path.join(os.homedir(), ".cache");
     const root = path.join(cacheHome, "opencode", "bin", "ripgrep");
     const entries = readCachedEntries(root);
@@ -190,7 +159,7 @@ const findCachedRipgrep = (): string | null => {
     if (entries === null) return null;
 
     const candidates = entries.flatMap((entry) => {
-        const candidate = cachedRipgrepCandidate(root, entry);
+        const candidate = cachedRipgrepCandidate(root, entry, executableName);
 
         return candidate === null ? [] : [candidate];
     });
@@ -200,7 +169,7 @@ const findCachedRipgrep = (): string | null => {
     return candidates[0]?.path ?? null;
 };
 
-const resolveRipgrepExecutable = (): string => {
+const resolveRipgrepExecutable = (executableName: string): string => {
     const configured = process.env["OPENCODE_RIPGREP_PATH"];
 
     if (typeof configured === "string" && configured !== "") {
@@ -209,46 +178,28 @@ const resolveRipgrepExecutable = (): string => {
         if (isFile(candidate)) return candidate;
     }
 
-    const fromPath = findOnPath("rg.exe");
+    const fromPath = findOnPath(executableName);
 
     if (fromPath !== null) return fromPath;
 
-    const cached = findCachedRipgrep();
+    const cached = findCachedRipgrep(executableName);
 
     if (cached !== null) return cached;
 
-    throw new Error("ripgrep executable (rg.exe) was not found on PATH, OPENCODE_RIPGREP_PATH, or the OpenCode cache.");
-};
-
-const resolveHostShell = (): string => {
-    const configured = process.env["SHELL"];
-
-    if (typeof configured !== "undefined") {
-        const name = shellBaseName(configured);
-        const incompatible = name === "fish" || name === "nu";
-
-        if (!incompatible) {
-            const executable = resolveExecutable(configured);
-
-            if (executable !== null) return executable;
-        }
-    }
-
-    return (
-        findOnPath("pwsh.exe", true) ??
-        findOnPath("powershell.exe", true) ??
-        findGitBash() ??
-        process.env["ComSpec"] ??
-        "cmd.exe"
+    throw new Error(
+        `ripgrep executable (${executableName}) was not found on PATH, OPENCODE_RIPGREP_PATH, or the OpenCode cache.`
     );
 };
 
 export {
+    findExecutable,
+    findOnPath,
+    isFile,
+    isPackagedAppPath,
     isPowerShell,
+    quotePosixArgument,
     quoteWindowsArgument,
-    resolveHostShell,
     resolveRipgrepExecutable,
-    resolveSandboxShell,
     shellBaseName,
     shellInvocation
 };

@@ -4,14 +4,14 @@ import type { HostProcessResult } from "./host-process";
 import fs from "node:fs";
 import path from "node:path";
 
-const windowsOnly = process.platform === "win32" ? test : test.skip;
+const supportedPlatform = process.platform === "win32" || process.platform === "linux" ? test : test.skip;
 const GREP_TOOL = "grep";
 const GLOB_TOOL = "glob";
 const SINGLE_RESULT_LIMIT = 1;
 const MATCH_LINE_JSON = createGrepMatchLine("a.ts", "needle");
 
 describe("sandboxed grep", () => {
-    windowsOnly("runs ripgrep with hidden files and excludes .git", async () => {
+    supportedPlatform("runs ripgrep with hidden files and excludes .git", async () => {
         await withSearch(
             {
                 ".git/config.ts": "needle\n",
@@ -70,7 +70,7 @@ describe("sandboxed grep", () => {
         );
     });
 
-    windowsOnly("bounds results and reports truncation", async () => {
+    supportedPlatform("bounds results and reports truncation", async () => {
         await withSearch({ "a.txt": "needle\n", "b.txt": "needle\n" }, async ({ context, tool }) => {
             const result = await tool(GREP_TOOL).execute({ limit: SINGLE_RESULT_LIMIT, pattern: "needle" }, context());
 
@@ -80,7 +80,7 @@ describe("sandboxed grep", () => {
         });
     });
 
-    windowsOnly("reports regex and glob errors and rejects NUL paths", async () => {
+    supportedPlatform("reports regex and glob errors and rejects NUL paths", async () => {
         await withSearch({ "a.ts": "needle\n" }, async ({ context, tool }) => {
             await expect(tool(GREP_TOOL).execute({ pattern: "[" }, context())).rejects.toThrow(
                 "Invalid regex pattern:"
@@ -102,7 +102,7 @@ describe("sandboxed grep", () => {
 });
 
 describe("sandboxed glob", () => {
-    windowsOnly("runs ripgrep and applies hidden and path rules", async () => {
+    supportedPlatform("runs ripgrep and applies hidden and path rules", async () => {
         await withSearch(
             {
                 ".git/config.ts": "export const git = 1;\n",
@@ -155,7 +155,7 @@ describe("sandboxed glob", () => {
         );
     });
 
-    windowsOnly("bounds results, reports truncation, and handles invalid globs", async () => {
+    supportedPlatform("bounds results, reports truncation, and handles invalid globs", async () => {
         await withSearch({ "a.txt": "a\n", "b.txt": "b\n" }, async ({ context, tool }) => {
             const result = await tool(GLOB_TOOL).execute({ limit: SINGLE_RESULT_LIMIT, pattern: "*.txt" }, context());
 
@@ -171,7 +171,7 @@ describe("sandboxed glob", () => {
 });
 
 describe("sandboxed search enforcement", () => {
-    windowsOnly("fails when the sandbox process exits with an error on stdout", async () => {
+    supportedPlatform("fails when the sandbox process exits with an error on stdout", async () => {
         await withSearch({ "a.ts": "needle\n" }, async ({ context, runtime, tool }) => {
             runtime.run = (): Promise<HostProcessResult> =>
                 Promise.resolve({
@@ -187,7 +187,7 @@ describe("sandboxed search enforcement", () => {
         });
     });
 
-    windowsOnly("fails when sandbox writes output then exits with an error", async () => {
+    supportedPlatform("fails when sandbox writes output then exits with an error", async () => {
         await withSearch({ "a.ts": "needle\n" }, async ({ context, runtime, tool }) => {
             runtime.run = (input): Promise<HostProcessResult> => {
                 input.onStdoutLine?.(MATCH_LINE_JSON);
@@ -208,7 +208,7 @@ describe("sandboxed search enforcement", () => {
         });
     });
 
-    windowsOnly("fails when sandbox writes output then exits silently with code 2", async () => {
+    supportedPlatform("fails when sandbox writes output then exits silently with code 2", async () => {
         await withSearch({ "a.ts": "needle\n" }, async ({ context, runtime, tool }) => {
             runtime.run = (input): Promise<HostProcessResult> => {
                 input.onStdoutLine?.(MATCH_LINE_JSON);
@@ -229,7 +229,7 @@ describe("sandboxed search enforcement", () => {
         });
     });
 
-    windowsOnly("does not expose denied paths through the sandbox", async () => {
+    supportedPlatform("does not expose denied paths through the sandbox", async () => {
         await withSearch({ "visible.ts": "needle\n" }, async ({ context, permissions, runtime, tool }) => {
             const [deniedDirectory] = runtime.pathPolicy.deniedPaths;
 

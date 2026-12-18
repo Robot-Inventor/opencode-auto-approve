@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { type } from "arktype";
 
-const windowsOnly = process.platform === "win32" ? test : test.skip;
+const supportedPlatform = process.platform === "win32" || process.platform === "linux" ? test : test.skip;
 const jsonSchema = type("string.json.parse");
 const mxcConfigSchema = type({
     filesystem: {
@@ -18,8 +18,14 @@ const mxcConfigSchema = type({
 
 const normalized = (value: string): string => value.replaceAll("\\", "/").toLowerCase();
 
+const expectPathIfPresent = (paths: string[], target: string, alwaysInclude: boolean): void => {
+    if (alwaysInclude || fs.existsSync(target)) {
+        expect(paths).toContain(normalized(target));
+    }
+};
+
 describe("MXC built-in sensitive policy", () => {
-    windowsOnly("refreshes workspace restrictions and includes fixed home credential paths", () => {
+    supportedPlatform("refreshes workspace restrictions and includes fixed home credential paths", () => {
         const workspace = fs.realpathSync.native(
             fs.mkdtempSync(path.join(os.tmpdir(), "opencode-auto-approve-sensitive-"))
         );
@@ -51,11 +57,19 @@ describe("MXC built-in sensitive policy", () => {
             const denied = config.filesystem.deniedPaths.map(normalized);
             const readonly = config.filesystem.readonlyPaths.map(normalized);
 
-            expect(denied).toContain(normalized(path.join(os.homedir(), ".ssh")));
             expect(denied).toContain(normalized(path.join(workspace, "secrets")));
-            expect(readonly).toContain(normalized(path.join(os.homedir(), ".npmrc")));
-            expect(readonly).toContain(normalized(path.join(workspace, ".env")));
-            expect(readonly).toContain(normalized(path.join(workspace, "opencode.json")));
+
+            const alwaysInclude = process.platform === "win32";
+
+            expectPathIfPresent(denied, path.join(os.homedir(), ".ssh"), alwaysInclude);
+            expectPathIfPresent(readonly, path.join(os.homedir(), ".npmrc"), alwaysInclude);
+
+            expect(readonly).toEqual(
+                expect.arrayContaining([
+                    normalized(path.join(workspace, ".env")),
+                    normalized(path.join(workspace, "opencode.json"))
+                ])
+            );
         } finally {
             runtime.dispose();
             fs.rmSync(workspace, { force: true, recursive: true });

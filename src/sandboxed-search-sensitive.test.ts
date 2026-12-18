@@ -5,7 +5,7 @@ import type { HostProcessResult } from "./host-process";
 import os from "node:os";
 import path from "node:path";
 
-const windowsOnly = process.platform === "win32" ? test : test.skip;
+const supportedPlatform = process.platform === "win32" || process.platform === "linux" ? test : test.skip;
 const GREP_TOOL = "grep";
 const GLOB_TOOL = "glob";
 const EXPECTED_MATCH_COUNT = 2;
@@ -20,10 +20,10 @@ const BLOCKED_FILES = [
     "visible.ts"
 ] as const;
 
-const symlinkTest = process.platform === "win32" && canCreateDirectoryLink ? test : test.skip;
+const symlinkTest = canCreateDirectoryLink ? test : test.skip;
 
 describe("sandboxed search built-in restrictions", () => {
-    windowsOnly("rejects blocked search targets and excludes blocked grep matches", async () => {
+    supportedPlatform("rejects blocked search targets and excludes blocked grep matches", async () => {
         await withSearch({ ".env": "needle\n" }, async ({ context, runtime, tool, workspace }) => {
             await expect(tool(GREP_TOOL).execute({ path: ".env", pattern: "needle" }, context())).rejects.toThrow(
                 "Blocked by sandbox"
@@ -53,7 +53,7 @@ describe("sandboxed search built-in restrictions", () => {
         });
     });
 
-    windowsOnly("rejects blocked search targets and excludes blocked glob entries", async () => {
+    supportedPlatform("rejects blocked search targets and excludes blocked glob entries", async () => {
         await withSearch({ ".env": "needle\n" }, async ({ context, runtime, tool }) => {
             await expect(tool(GLOB_TOOL).execute({ path: ".env", pattern: "*" }, context())).rejects.toThrow(
                 "Blocked by sandbox"
