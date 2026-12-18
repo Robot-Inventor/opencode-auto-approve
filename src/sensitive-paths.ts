@@ -1,5 +1,5 @@
+import { isPathWithin, resolveRealPath } from "./path-utils";
 import fs from "node:fs";
-import { isPathWithin } from "./path-utils";
 import path from "node:path";
 import { platform } from "./platform";
 
@@ -122,8 +122,38 @@ const readDirectoryEntries = (directory: string): fs.Dirent[] => {
     }
 };
 
+// Walking a workspace that contains the home directory (the home itself, an ancestor such
+// as "C:\Users", or a volume root) can traverse hundreds of thousands of files
+// synchronously and stall the server's event loop, so the scan is skipped there. Such
+// workspaces rely on the static home protections and the per-request name checks instead.
+const isBroadWorkspace = (workspace: string): boolean => {
+    const { homeDirectory } = platform.paths;
+    let realHomeDirectory = path.resolve(homeDirectory);
+
+    try {
+        realHomeDirectory = resolveRealPath(homeDirectory);
+    } catch {
+        // resolveRealPath rejects namespace paths (UNC, \\?\); the resolved form is the best available answer there.
+    }
+
+    return (
+        isPathWithin(workspace, homeDirectory) ||
+        isPathWithin(workspace, realHomeDirectory) ||
+        path.dirname(workspace) === workspace
+    );
+};
+
 const scanWorkspaceRestrictions = (workspaceInput: string): WorkspaceRestrictions => {
     const workspace = path.resolve(workspaceInput);
+
+    if (isBroadWorkspace(workspace)) {
+        return {
+            deniedPaths: [],
+            protectedPaths: [],
+            readonlyPaths: []
+        };
+    }
+
     const restrictions: WorkspaceRestrictions = {
         deniedPaths: [],
         protectedPaths: [],
