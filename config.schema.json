@@ -11,11 +11,13 @@
                     "type": "object",
                     "properties": {
                         "enabled": {
-                            "type": "boolean"
+                            "type": "boolean",
+                            "description": "Enables automated review for `shell_unsandboxed` permission requests."
                         },
                         "onEscalate": {
                             "type": "string",
                             "enum": ["ask", "deny"],
+                            "description": "Behavior when a review is inconclusive. `\"ask\"` asks for confirmation, while `\"deny\"` rejects automatically.",
                             "default": "ask"
                         }
                     },
@@ -26,20 +28,24 @@
                     "type": "boolean"
                 }
             ],
+            "description": "Enables automated review by TypeSafe AI's Jev for `shell_unsandboxed` permission requests. `onEscalate: \"ask\"` asks for confirmation when a review is inconclusive, while `\"deny\"` rejects it automatically. If `onEscalate` is omitted, the default behavior is `\"ask\"`.\n\nRequires the `TYPESAFE_API_KEY` environment variable to enable automated review.",
             "default": false
         },
         "network": {
             "type": "string",
             "enum": ["allow", "deny"],
+            "description": "Outbound network access for sandboxed commands (`shell`, `grep`, and `glob`). Does not affect OpenCode's web tools or `shell_unsandboxed`.",
             "default": "deny"
         },
         "onUnpermittedPath": {
             "type": "string",
             "enum": ["allow", "ask", "deny"],
+            "description": "Behavior when `read`, `write`, `edit`, or `patch` accesses an unpermitted path. `\"ask\"` prompts for approval, and `\"allow\"` defers to OpenCode's permission rules. `shell`, `grep`, and `glob` are always restricted by the sandbox.",
             "default": "deny"
         },
         "readonlyPaths": {
             "type": "array",
+            "description": "Additional paths with read-only access. Relative paths are resolved from the workspace directory.",
             "items": {
                 "type": "string"
             },
@@ -47,6 +53,7 @@
         },
         "readwritePaths": {
             "type": "array",
+            "description": "Additional paths with read-write access. Relative paths are resolved from the workspace directory.",
             "items": {
                 "type": "string"
             },

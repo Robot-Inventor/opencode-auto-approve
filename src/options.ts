@@ -6,18 +6,48 @@ import { type } from "arktype";
 
 const autoApproveOptionsSchema = type({
     "+": "reject",
-    enabled: "boolean",
-    onEscalate: type("'ask' | 'deny'").default("ask")
+    enabled: type("boolean")
+        .describe("Enables automated review for `shell_unsandboxed` permission requests.")
+        .message("must be a boolean (required)"),
+    onEscalate: type("'ask' | 'deny'")
+        .describe(
+            'Behavior when a review is inconclusive. `"ask"` asks for confirmation, while `"deny"` rejects automatically.'
+        )
+        .message('must be "ask" or "deny"')
+        .default("ask")
 });
 
+// Whenever the description of the options is updated, the description in the `README.md` must also be updated.
 const sandboxOptionsSchema = type({
     "$schema?": "string",
     "+": "reject",
-    autoApprove: type("boolean").or(autoApproveOptionsSchema).default(false),
-    network: type("'deny' | 'allow'").default("deny"),
-    onUnpermittedPath: type("'deny' | 'ask' | 'allow'").default("deny"),
-    readonlyPaths: type("string[]").default(() => []),
-    readwritePaths: type("string[]").default(() => [])
+    autoApprove: type("boolean")
+        .or(autoApproveOptionsSchema)
+        .describe(
+            'Enables automated review by TypeSafe AI\'s Jev for `shell_unsandboxed` permission requests. `onEscalate: "ask"` asks for confirmation when a review is inconclusive, while `"deny"` rejects it automatically. If `onEscalate` is omitted, the default behavior is `"ask"`.\n\nRequires the `TYPESAFE_API_KEY` environment variable to enable automated review.'
+        )
+        .message('must be a boolean or an object with "enabled" and optional "onEscalate"')
+        .default(false),
+    network: type("'deny' | 'allow'")
+        .describe(
+            "Outbound network access for sandboxed commands (`shell`, `grep`, and `glob`). Does not affect OpenCode's web tools or `shell_unsandboxed`."
+        )
+        .message('must be "allow" or "deny"')
+        .default("deny"),
+    onUnpermittedPath: type("'deny' | 'ask' | 'allow'")
+        .describe(
+            'Behavior when `read`, `write`, `edit`, or `patch` accesses an unpermitted path. `"ask"` prompts for approval, and `"allow"` defers to OpenCode\'s permission rules. `shell`, `grep`, and `glob` are always restricted by the sandbox.'
+        )
+        .message('must be "allow", "ask", or "deny"')
+        .default("deny"),
+    readonlyPaths: type("string[]")
+        .describe("Additional paths with read-only access. Relative paths are resolved from the workspace directory.")
+        .message("must be an array of strings")
+        .default(() => []),
+    readwritePaths: type("string[]")
+        .describe("Additional paths with read-write access. Relative paths are resolved from the workspace directory.")
+        .message("must be an array of strings")
+        .default(() => [])
 });
 
 type SandboxOptions = typeof sandboxOptionsSchema.infer;

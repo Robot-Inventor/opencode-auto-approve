@@ -1,7 +1,9 @@
 {
     "extends": "@robot-inventor/tsconfig-base/bundler.json",
     "compilerOptions": {
+        "rootDir": ".",
         "types": ["@types/bun", "@types/node"]
     },
+    "include": ["src/**/*.ts", "scripts/**/*.ts"],
     "exclude": []
 }
