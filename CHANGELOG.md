@@ -1,5 +1,13 @@
 # opencode-auto-approve
 
+## 0.5.0
+
+### Minor Changes
+
+- [#35](https://github.com/Robot-Inventor/opencode-auto-approve/pull/35) [`3dfc637`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/3dfc6372da48e63ec9a91fbc55efbbc2438e1af3) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - feat: add support for Bubblewrap on Linux
+
+- [#37](https://github.com/Robot-Inventor/opencode-auto-approve/pull/37) [`7890d06`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/7890d06d02cccc45b348c2e3dc5119446b196907) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - feat: improve auto approval system
+
 ## 0.4.0
 
 ### Minor Changes
