@@ -14,6 +14,7 @@ import {
     removeCommandOutput
 } from "./host-command-output";
 import { DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, NO_TIMEOUT_MS, parseInput, resolveTimeout } from "./unsandboxed-input";
+import { type ReviewLog, attachReviewToError, withReviewMetadata } from "./review-log";
 import type { Context } from "@opencode/plugin/promise/plugin";
 import path from "node:path";
 import { requestPermission } from "./unsandboxed-permission";
@@ -199,7 +200,8 @@ const startOutputCleanup = (): (() => void) => {
 
 const registerUnsandboxedShell = async (
     ctx: Context,
-    resolveShell: () => string
+    resolveShell: () => string,
+    reviewLog: ReviewLog
 ): Promise<{ dispose(): Promise<void> }> => {
     const workspace = path.resolve(ctx.location.directory);
     const background = createBackgroundCommandManager((input) => ctx.session.synthetic(input));
@@ -218,47 +220,58 @@ const registerUnsandboxedShell = async (
 
                 const shell = resolveShell();
 
-                await requestPermission({
-                    command: parsed.command,
-                    context,
-                    ctx,
-                    cwd,
-                    shell,
-                    workspace
-                });
-
-                if (context.signal.aborted) return foregroundToolResult(CANCELLED_RESULT, timeoutMs);
-
-                const started = startUnsandboxedCommand(
-                    {
-                        background: parsed.background,
+                try {
+                    await requestPermission({
                         command: parsed.command,
+                        context,
+                        ctx,
                         cwd,
-                        projectID: ctx.location.project.id,
+                        shell,
+                        workspace
+                    });
+
+                    if (context.signal.aborted) {
+                        return withReviewMetadata(
+                            foregroundToolResult(CANCELLED_RESULT, timeoutMs),
+                            reviewLog.take(context.sessionID, context.id)
+                        );
+                    }
+
+                    const started = startUnsandboxedCommand(
+                        {
+                            background: parsed.background,
+                            command: parsed.command,
+                            cwd,
+                            projectID: ctx.location.project.id,
+                            sessionID: context.sessionID,
+                            signal: context.signal
+                        },
+                        shell
+                    );
+
+                    const watchInput: BackgroundWatchInput = {
+                        command: parsed.command,
                         sessionID: context.sessionID,
-                        signal: context.signal
-                    },
-                    shell
-                );
+                        shellID: started.shellID,
+                        timeoutMs
+                    };
 
-                const watchInput: BackgroundWatchInput = {
-                    command: parsed.command,
-                    sessionID: context.sessionID,
-                    shellID: started.shellID,
-                    timeoutMs
-                };
+                    const runInput: CommandRunInput = {
+                        backgroundOnTimeout: typeof context.automation === "undefined",
+                        handle: started.handle,
+                        shellID: started.shellID,
+                        signal: context.signal,
+                        timeoutMs,
+                        watch: background.watch,
+                        watchInput
+                    };
 
-                const runInput: CommandRunInput = {
-                    backgroundOnTimeout: typeof context.automation === "undefined",
-                    handle: started.handle,
-                    shellID: started.shellID,
-                    signal: context.signal,
-                    timeoutMs,
-                    watch: background.watch,
-                    watchInput
-                };
+                    const result = parsed.background ? runInBackground(runInput) : await runInForeground(runInput);
 
-                return parsed.background ? runInBackground(runInput) : runInForeground(runInput);
+                    return withReviewMetadata(result, reviewLog.take(context.sessionID, context.id));
+                } catch (error) {
+                    throw attachReviewToError(error, reviewLog.take(context.sessionID, context.id));
+                }
             },
             input: TOOL_INPUT_SCHEMA,
             name: "shell_unsandboxed",

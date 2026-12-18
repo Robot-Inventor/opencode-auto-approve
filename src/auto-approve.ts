@@ -1,4 +1,5 @@
-import { type Answers, decide } from "./review-decision";
+import { type Answers, type Decision, decide } from "./review-decision";
+import type { ContextErrorDetail, ReviewLog } from "./review-log";
 import { JEV_TIMEOUT_MS, TRUSTED_POLICY } from "./jev-policy";
 import { type JevFetch, type JevReviewResult, requestJevReview } from "./jev-client";
 import type { Context } from "@opencode/plugin/promise/plugin";
@@ -10,6 +11,7 @@ import path from "node:path";
 interface AutoApproveRuntime {
     apiKey?: string;
     fetchImpl?: JevFetch;
+    reviewLog: ReviewLog;
     timeoutMs?: number;
 }
 
@@ -34,7 +36,8 @@ interface RunReviewInput {
     context: Context;
     dependencies: AutoApproveDependencies;
     details: PermissionActionDetails;
-    event: PermissionEvaluation;
+    sessionID: string;
+    source: NonNullable<PermissionEvaluation["source"]>;
 }
 
 const SHELL_UNSANDBOXED_ACTION = "shell_unsandboxed";
@@ -61,44 +64,50 @@ const readPermissionActionDetails = (metadata: Record<string, unknown> | undefin
     };
 };
 
-const runReview = ({ context, dependencies, details, event }: RunReviewInput): Promise<JevReviewResult | null> => {
-    const { source } = event;
+const contextFailure = (detail: ContextErrorDetail): JevReviewResult => ({
+    failure: {
+        detail,
+        reason: "context_error"
+    },
+    ok: false
+});
 
-    if (typeof source === "undefined") return Promise.resolve(null);
+const runReview = ({ context, dependencies, details, sessionID, source }: RunReviewInput): Promise<JevReviewResult> =>
+    context.session
+        .context({ sessionID })
+        .then(
+            (messages) => {
+                const built = buildReviewEvidence({
+                    command: details.command,
+                    cwd: details.workdir,
+                    home: dependencies.hostEnvironment.home,
+                    messages,
+                    os: dependencies.hostEnvironment.os,
+                    shell: details.shell,
+                    target: {
+                        messageID: source.messageID,
+                        toolCallID: source.id
+                    },
+                    workspace: details.workspace
+                });
 
-    return context.session.context({ sessionID: event.sessionID }).then(
-        (messages) => {
-            const built = buildReviewEvidence({
-                command: details.command,
-                cwd: details.workdir,
-                home: dependencies.hostEnvironment.home,
-                messages,
-                os: dependencies.hostEnvironment.os,
-                shell: details.shell,
-                target: {
-                    messageID: source.messageID,
-                    toolCallID: source.id
-                },
-                workspace: details.workspace
-            });
+                if (!built.ok) return contextFailure(built.reason);
 
-            if (!built.ok) return null;
-
-            return requestJevReview(
-                {
-                    evidence: built.evidence,
-                    trustedPolicy: TRUSTED_POLICY
-                },
-                {
-                    apiKey: dependencies.apiKey,
-                    fetchImpl: dependencies.fetchImpl,
-                    timeoutMs: dependencies.timeoutMs
-                }
-            );
-        },
-        () => null
-    );
-};
+                return requestJevReview(
+                    {
+                        evidence: built.evidence,
+                        trustedPolicy: TRUSTED_POLICY
+                    },
+                    {
+                        apiKey: dependencies.apiKey,
+                        fetchImpl: dependencies.fetchImpl,
+                        timeoutMs: dependencies.timeoutMs
+                    }
+                );
+            },
+            () => contextFailure("unavailable")
+        )
+        .catch(() => contextFailure("invalid_context"));
 
 const buildDenialMessage = (answers: Answers): string => {
     const reasons: string[] = [];
@@ -114,9 +123,7 @@ const buildDenialMessage = (answers: Answers): string => {
     return `The command was rejected by an automated review because ${reasons.join(" and ")}.`;
 };
 
-const applyDecision = (event: PermissionEvaluation, answers: Answers): void => {
-    const decision = decide(answers);
-
+const applyDecision = (event: PermissionEvaluation, answers: Answers, decision: Decision): void => {
     if (decision === "allow") {
         event.effect = "allow";
     } else if (decision === "deny") {
@@ -127,10 +134,11 @@ const applyDecision = (event: PermissionEvaluation, answers: Answers): void => {
 
 const registerAutoApprove = async (
     ctx: Context,
-    runtime: AutoApproveRuntime = {}
+    runtime: AutoApproveRuntime
 ): Promise<{ dispose(): Promise<void> }> => {
     const apiKey = runtime.apiKey ?? process.env["TYPESAFE_API_KEY"] ?? "";
     const fetchImpl = runtime.fetchImpl ?? fetch;
+    const { reviewLog } = runtime;
     const timeoutMs = runtime.timeoutMs ?? JEV_TIMEOUT_MS;
     const hostEnvironment = {
         home: os.homedir(),
@@ -153,18 +161,37 @@ const registerAutoApprove = async (
 
         if (details === null) return;
         if (event.resources.length !== SINGLE_RESOURCE_COUNT || event.resources[0] !== details.command) return;
-        if (typeof event.source === "undefined") return;
+
+        const { source } = event;
+
+        if (typeof source === "undefined") return;
 
         return runReview({
             context: ctx,
             dependencies,
             details,
-            event
+            sessionID: event.sessionID,
+            source
         })
             .then((review) => {
-                if (review === null || !review.ok) return;
+                if (review.ok) {
+                    const decision = decide(review.answers);
 
-                applyDecision(event, review.answers);
+                    reviewLog.record(event.sessionID, source.id, {
+                        decision,
+                        ok: true,
+                        response: review.response
+                    });
+
+                    applyDecision(event, review.answers, decision);
+
+                    return;
+                }
+
+                reviewLog.record(event.sessionID, source.id, {
+                    failure: review.failure,
+                    ok: false
+                });
             })
             .catch(() => Promise.resolve());
     };
