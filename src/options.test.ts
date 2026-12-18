@@ -167,7 +167,7 @@ describe("loadSandboxOptions validation", () => {
         fs.writeFileSync(configPath, JSON.stringify({ network: "invalid" }), "utf8");
 
         expect(() => loadSandboxOptions(directory)).toThrow(`Invalid sandbox config in ${configPath}`);
-        expect(() => loadSandboxOptions(directory)).toThrow('network must be "allow" or "deny"');
+        expect(() => loadSandboxOptions(directory)).toThrow('network: must be "allow" or "deny"');
     });
 
     test("rejects unknown option keys", () => {
@@ -192,7 +192,28 @@ describe("loadSandboxOptions validation", () => {
             "utf8"
         );
 
-        expect(() => loadSandboxOptions(directory)).toThrow('onEscalate must be "ask" or "deny"');
+        expect(() => loadSandboxOptions(directory)).toThrow('autoApprove.onEscalate: must be "ask" or "deny"');
+    });
+
+    test("reports actionable messages for invalid option values", () => {
+        const directory = createConfigDirectory();
+        const cases = [
+            [
+                '{ "autoApprove": "invalid" }',
+                'autoApprove: must be a boolean or an object with "enabled" and optional "onEscalate"'
+            ],
+            ['{ "autoApprove": {} }', "autoApprove.enabled: must be a boolean (required)"],
+            ['{ "autoApprove": { "enabled": "invalid" } }', "autoApprove.enabled: must be a boolean (required)"],
+            ['{ "onUnpermittedPath": "invalid" }', 'onUnpermittedPath: must be "allow", "ask", or "deny"'],
+            ['{ "readonlyPaths": "invalid" }', "readonlyPaths: must be an array of strings"],
+            ['{ "readwritePaths": "invalid" }', "readwritePaths: must be an array of strings"]
+        ] as const;
+
+        for (const [content, message] of cases) {
+            fs.writeFileSync(path.join(directory, "config.json"), content, "utf8");
+
+            expect(() => loadSandboxOptions(directory)).toThrow(message);
+        }
     });
 
     test("rejects a config candidate path that exists but cannot be read as a file", () => {

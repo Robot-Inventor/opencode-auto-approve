@@ -32,13 +32,26 @@ To customize the plugin, create either `~/.config/opencode-auto-approve/config.j
 ```jsonc
 {
     "$schema": "https://cdn.jsdelivr.net/npm/opencode-auto-approve/config.schema.json",
+    "autoApprove": false,
     "network": "deny",
     "onUnpermittedPath": "deny",
-    "autoApprove": false,
-    "readwritePaths": [],
-    "readonlyPaths": []
+    "readonlyPaths": [],
+    "readwritePaths": []
 }
 ```
+
+<!-- Whenever the following descriptions of options are updated, the corresponding JSON schema descriptions must also be updated. -->
+
+### `autoApprove`
+
+Enables automated review by TypeSafe AI's Jev for `shell_unsandboxed` permission requests. `onEscalate: "ask"` asks for confirmation when a review is inconclusive, while `"deny"` rejects it automatically. If `onEscalate` is omitted, the default behavior is `"ask"`.
+
+Requires the `TYPESAFE_API_KEY` environment variable to enable automated review.
+
+- Variables:
+    - `boolean`
+    - `{ enabled: boolean, onEscalate?: "ask" | "deny" }`
+- Default: `false`
 
 ### `network`
 
@@ -54,27 +67,16 @@ Behavior when `read`, `write`, `edit`, or `patch` accesses an unpermitted path. 
 - Variables: `"deny"` | `"ask"` | `"allow"`
 - Default: `"deny"`
 
-### `autoApprove`
+### `readonlyPaths`
 
-Enables automated review by TypeSafe AI's Jev for `shell_unsandboxed` permission requests. `onEscalate: "ask"` asks for confirmation when a review is inconclusive, while `"deny"` rejects it automatically. If `onEscalate` is omitted, the default behavior is `"ask"`.
-
-Requires the `TYPESAFE_API_KEY` environment variable to enable automated review.
-
-- Variables:
-    - `boolean`
-    - `{ enabled: boolean, onEscalate?: "ask" | "deny" }`
-- Default: `false`
-
-### `readwritePaths`
-
-Additional paths with read-write access. Relative paths are resolved from the workspace directory.
+Additional paths with read-only access. Relative paths are resolved from the workspace directory.
 
 - Variables: `string[]`
 - Default: `[]`
 
-### `readonlyPaths`
+### `readwritePaths`
 
-Additional paths with read-only access. Relative paths are resolved from the workspace directory.
+Additional paths with read-write access. Relative paths are resolved from the workspace directory.
 
 - Variables: `string[]`
 - Default: `[]`
