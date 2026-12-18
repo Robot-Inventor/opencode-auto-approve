@@ -1,4 +1,4 @@
-import { type Decision, decide } from "./review-decision";
+import { type Answers, decide } from "./review-decision";
 import { JEV_TIMEOUT_MS, TRUSTED_POLICY } from "./jev-policy";
 import { type JevFetch, type JevReviewResult, requestJevReview } from "./jev-client";
 import type { Context } from "@opencode/plugin/promise/plugin";
@@ -39,7 +39,6 @@ interface RunReviewInput {
 
 const SHELL_UNSANDBOXED_ACTION = "shell_unsandboxed";
 const SINGLE_RESOURCE_COUNT = 1;
-const DENIED_MESSAGE = "Denied by Jev policy review.";
 
 const isNonEmptyString = (value: unknown): value is string => typeof value === "string" && value !== "";
 
@@ -101,12 +100,28 @@ const runReview = ({ context, dependencies, details, event }: RunReviewInput): P
     );
 };
 
-const applyDecision = (event: PermissionEvaluation, decision: Decision): void => {
+const buildDenialMessage = (answers: Answers): string => {
+    const reasons: string[] = [];
+
+    if (answers.risk.choice === "critical") {
+        reasons.push("its risk was assessed as critical");
+    }
+
+    if (answers.authorization.choice === "conflict") {
+        reasons.push("it conflicts with the user's instructions");
+    }
+
+    return `The command was rejected by an automated review because ${reasons.join(" and ")}.`;
+};
+
+const applyDecision = (event: PermissionEvaluation, answers: Answers): void => {
+    const decision = decide(answers);
+
     if (decision === "allow") {
         event.effect = "allow";
     } else if (decision === "deny") {
         event.effect = "deny";
-        event.message = DENIED_MESSAGE;
+        event.message = buildDenialMessage(answers);
     }
 };
 
@@ -149,7 +164,7 @@ const registerAutoApprove = async (
             .then((review) => {
                 if (review === null || !review.ok) return;
 
-                applyDecision(event, decide(review.answers));
+                applyDecision(event, review.answers);
             })
             .catch(() => Promise.resolve());
     };

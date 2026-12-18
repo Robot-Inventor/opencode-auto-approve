@@ -124,7 +124,9 @@ describe("registerAutoApprove decisions", () => {
         await harness.callback()(event);
 
         expect(event.effect).toBe("deny");
-        expect(event.message).toBe("Denied by Jev policy review.");
+        expect(event.message).toBe(
+            "The command was rejected by an automated review because it conflicts with the user's instructions."
+        );
     });
 
     test("leaves the permission check asking when risk, alignment, or uncertainty is insufficient", async () => {
@@ -160,5 +162,60 @@ describe("registerAutoApprove decisions", () => {
 
         expect(events.map((event) => event.effect)).toEqual(["ask", "ask", "ask"]);
         expect(events.every((event) => typeof event.message === "undefined")).toBe(true);
+    });
+});
+
+describe("registerAutoApprove denial reasons", () => {
+    test("reports critical risk as the reason for denial", async () => {
+        const harness = createHarness({
+            runtime: {
+                fetchImpl: () =>
+                    Promise.resolve(
+                        createJsonResponse(
+                            createReviewBody({
+                                riskChoice: "critical"
+                            })
+                        )
+                    )
+            }
+        });
+
+        await harness.register();
+
+        const event = createEvent();
+
+        await harness.callback()(event);
+
+        expect(event.effect).toBe("deny");
+        expect(event.message).toBe(
+            "The command was rejected by an automated review because its risk was assessed as critical."
+        );
+    });
+
+    test("reports both critical risk and conflicting authorization when both apply", async () => {
+        const harness = createHarness({
+            runtime: {
+                fetchImpl: () =>
+                    Promise.resolve(
+                        createJsonResponse(
+                            createReviewBody({
+                                authorizationChoice: "conflict",
+                                riskChoice: "critical"
+                            })
+                        )
+                    )
+            }
+        });
+
+        await harness.register();
+
+        const event = createEvent();
+
+        await harness.callback()(event);
+
+        expect(event.effect).toBe("deny");
+        expect(event.message).toBe(
+            "The command was rejected by an automated review because its risk was assessed as critical and it conflicts with the user's instructions."
+        );
     });
 });
