@@ -1,5 +1,17 @@
 # opencode-auto-approve
 
+## 0.7.0
+
+### Minor Changes
+
+- [#45](https://github.com/Robot-Inventor/opencode-auto-approve/pull/45) [`9a025f6`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/9a025f64af430a1ac10a48d8ed0c18c31c0f13dd) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - feat: add `onEscalate` to auto-approve config
+
+### Patch Changes
+
+- [#46](https://github.com/Robot-Inventor/opencode-auto-approve/pull/46) [`f350758`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/f350758d0a3d96020e42342f2201ecb55d994aad) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - docs: add descriptions for each option to the JSON schema
+
+- [#43](https://github.com/Robot-Inventor/opencode-auto-approve/pull/43) [`3d991c1`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/3d991c1dc1dea225d9d5ae2306a913164d559b59) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - feat: save auto-approve review results to logs
+
 ## 0.6.0
 
 ### Minor Changes
