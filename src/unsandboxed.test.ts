@@ -1,5 +1,6 @@
 import { DEFAULT_HOST_SHELL, createHarness } from "./unsandboxed-test-helpers";
 import { afterAll, describe, expect, test } from "vitest";
+import { Error as ToolError } from "@opencode/plugin/promise/tool";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -14,8 +15,17 @@ const BYTES_PER_KIBIBYTE = 1024;
 const PREVIEW_LIMIT_KIBIBYTES = 50;
 const PREVIEW_LIMIT_BYTES = PREVIEW_LIMIT_KIBIBYTES * BYTES_PER_KIBIBYTE;
 const TEST_DATA_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-auto-approve-test-"));
+const USER_REJECTION_MESSAGE = "The user rejected execution of this command.";
 
 process.env["XDG_DATA_HOME"] = TEST_DATA_ROOT;
+
+const createTaggedError = (tag: string, message: string): Error => Object.assign(new Error(message), { _tag: tag });
+
+const captureRejection = async (execution: Promise<unknown>): Promise<unknown> =>
+    execution.then(
+        () => null,
+        (error: unknown) => error
+    );
 
 afterAll(() => {
     fs.rmSync(TEST_DATA_ROOT, { force: true, recursive: true });
@@ -105,4 +115,52 @@ describe("shell_unsandboxed", () => {
         },
         TEST_TIMEOUT_MS
     );
+});
+
+describe("shell_unsandboxed permission rejections", () => {
+    supportedPlatform("frames user rejection feedback with its reason", async () => {
+        const feedback = "Use the staging environment instead.";
+        const cause = Object.assign(createTaggedError("Permission.CorrectedError", feedback), { feedback });
+        const rejection = new ToolError({ error: cause, message: feedback });
+        const { setup, toolContext } = createHarness({ permissionError: rejection });
+        const { registration, tool } = await setup();
+
+        const error = await captureRejection(tool.execute({ command: "echo should-not-run" }, toolContext));
+
+        expect(error).toBeInstanceOf(ToolError);
+        if (!(error instanceof ToolError)) throw new Error("rejection was not a tool error");
+
+        expect(error.message).toBe(`${USER_REJECTION_MESSAGE} Reason: ${feedback}`);
+        expect(error.error).toBe(cause);
+
+        await registration.dispose();
+    });
+
+    supportedPlatform("converts a plain user rejection into a visible error", async () => {
+        const rejection = createTaggedError("Permission.DeclinedError", "declined");
+        const { setup, toolContext } = createHarness({ permissionError: rejection });
+        const { registration, tool } = await setup();
+
+        const error = await captureRejection(tool.execute({ command: "echo should-not-run" }, toolContext));
+
+        expect(error).toBeInstanceOf(ToolError);
+        if (!(error instanceof ToolError)) throw new Error("rejection was not a tool error");
+
+        expect(error.message).toBe(USER_REJECTION_MESSAGE);
+
+        await registration.dispose();
+    });
+
+    supportedPlatform("passes configured permission denials through unchanged", async () => {
+        const cause = createTaggedError("Permission.BlockedError", "Permission denied");
+        const rejection = new ToolError({ error: cause, message: "Permission denied: shell_unsandboxed" });
+        const { setup, toolContext } = createHarness({ permissionError: rejection });
+        const { registration, tool } = await setup();
+
+        const error = await captureRejection(tool.execute({ command: "echo should-not-run" }, toolContext));
+
+        expect(error).toBe(rejection);
+
+        await registration.dispose();
+    });
 });

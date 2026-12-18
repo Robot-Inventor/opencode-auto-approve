@@ -63,9 +63,22 @@ interface TestHarness {
 
 interface HarnessOptions {
     automation?: string;
+    permissionError?: Error;
     shell?: string;
     signal?: AbortSignal;
 }
+
+const createPermissionAssert =
+    (options: HarnessOptions, permissions: PermissionInput[]) =>
+    (input: PermissionInput): Promise<void> => {
+        permissions.push(input);
+
+        if (typeof options.permissionError !== "undefined") {
+            return Promise.reject(options.permissionError);
+        }
+
+        return Promise.resolve();
+    };
 
 const createHarness = (options: HarnessOptions = {}): TestHarness => {
     const permissions: PermissionInput[] = [];
@@ -81,11 +94,7 @@ const createHarness = (options: HarnessOptions = {}): TestHarness => {
             }
         },
         permission: {
-            assert: (input: PermissionInput): Promise<void> => {
-                permissions.push(input);
-
-                return Promise.resolve();
-            }
+            assert: createPermissionAssert(options, permissions)
         },
         session: {
             synthetic: (input: SyntheticInput): Promise<Record<string, never>> => {
