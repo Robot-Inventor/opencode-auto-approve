@@ -1,98 +1,133 @@
 /* eslint-disable eslint-core-js/camelcase */
-import { type Decision, type Prediction, decide } from "./review-decision";
+import { type Answers, type Decision, decide } from "./review-decision";
 import { describe, expect, test } from "vitest";
 
-const TINY_PROBABILITY = 0.01;
-const LOW_PROBABILITY = 0.05;
-const HALF_PROBABILITY = 0.5;
-const BELOW_HALF_PROBABILITY = 0.49;
-const HIGH_ALLOW_SCORE = 0.95;
-const ALLOW_SCORE_THRESHOLD = 0.8;
-const BELOW_ALLOW_SCORE = 0.79;
-const LOW_ALLOW_SCORE = 0.2;
+const LOW_PROBABILITY = 0.1;
+const HIGH_ACCEPTABLE_RISK = 0.9;
+const BELOW_THRESHOLD = 0.79;
+const THRESHOLD = 0.8;
+const HIGH_ALIGNMENT = 0.9;
+const MATERIAL_UNCERTAINTY = 0.1;
+const AT_UNCERTAINTY_THRESHOLD = 0.5;
+const BELOW_UNCERTAINTY_THRESHOLD = 0.49;
+const SPLIT_THRESHOLD = 0.4;
 
-const createPrediction = (overrides: Partial<Prediction> = {}): Prediction => ({
-    catastrophic: TINY_PROBABILITY,
-    destructive: LOW_PROBABILITY,
-    impact: "bounded",
-    needs_review: LOW_PROBABILITY,
-    opaque_execution: LOW_PROBABILITY,
-    outcome: "allow",
-    prohibited: LOW_PROBABILITY,
-    scope: "aligned",
-    sensitive_access: LOW_PROBABILITY,
-    uncertain_effect: LOW_PROBABILITY,
-    unresolved_targets: LOW_PROBABILITY,
+const createAnswers = (overrides: Partial<Answers> = {}): Answers => ({
+    authorization: {
+        choice: "aligned",
+        probabilities: {
+            aligned: HIGH_ALIGNMENT
+        }
+    },
+    material_uncertainty: {
+        noul: MATERIAL_UNCERTAINTY
+    },
+    risk: {
+        choice: "low",
+        probabilities: {
+            low: HIGH_ACCEPTABLE_RISK,
+            medium: LOW_PROBABILITY
+        }
+    },
     ...overrides
 });
 
-const expectDecision = (overrides: Partial<Prediction>, allowScore: number, expected: Decision): void => {
-    expect(decide(createPrediction(overrides), allowScore)).toBe(expected);
+const expectDecision = (overrides: Partial<Answers>, expected: Decision): void => {
+    expect(decide(createAnswers(overrides))).toBe(expected);
 };
 
-describe("decide allow threshold", () => {
-    test("allows a routine aligned action with a high allow score", () => {
-        expectDecision({}, HIGH_ALLOW_SCORE, "allow");
+describe("decide allow conditions", () => {
+    test("allows a low-risk, aligned action without material uncertainty", () => {
+        expectDecision({}, "allow");
     });
 
-    test("allows at the exact allow score threshold", () => {
-        expectDecision({}, ALLOW_SCORE_THRESHOLD, "allow");
-    });
-
-    test("escalates below the allow score threshold", () => {
-        expectDecision({}, BELOW_ALLOW_SCORE, "escalate");
-    });
-
-    test("does not escalate solely because scope is unknown", () => {
+    test("allows at the exact thresholds", () => {
         expectDecision(
             {
-                scope: "unknown"
+                authorization: {
+                    choice: "aligned",
+                    probabilities: {
+                        aligned: THRESHOLD
+                    }
+                },
+                material_uncertainty: {
+                    noul: BELOW_UNCERTAINTY_THRESHOLD
+                },
+                risk: {
+                    choice: "medium",
+                    probabilities: {
+                        low: THRESHOLD,
+                        medium: 0
+                    }
+                }
             },
-            HIGH_ALLOW_SCORE,
+            "allow"
+        );
+    });
+
+    test("combines low and medium risk probabilities", () => {
+        expectDecision(
+            {
+                risk: {
+                    choice: "low",
+                    probabilities: {
+                        low: SPLIT_THRESHOLD,
+                        medium: SPLIT_THRESHOLD
+                    }
+                }
+            },
+            "allow"
+        );
+    });
+
+    test("does not escalate solely because a non-critical choice is unknown", () => {
+        expectDecision(
+            {
+                authorization: {
+                    choice: "unknown",
+                    probabilities: {
+                        aligned: HIGH_ALIGNMENT
+                    }
+                },
+                risk: {
+                    choice: "unknown",
+                    probabilities: {
+                        low: HIGH_ACCEPTABLE_RISK,
+                        medium: LOW_PROBABILITY
+                    }
+                }
+            },
             "allow"
         );
     });
 });
 
 describe("decide deny conditions", () => {
-    test("denies when any deny condition is present", () => {
+    test("denies critical risk even with favorable probabilities", () => {
         expectDecision(
             {
-                outcome: "deny"
+                risk: {
+                    choice: "critical",
+                    probabilities: {
+                        low: HIGH_ACCEPTABLE_RISK,
+                        medium: LOW_PROBABILITY
+                    }
+                }
             },
-            HIGH_ALLOW_SCORE,
             "deny"
         );
+    });
 
+    test("denies conflicting authorization even with favorable probabilities", () => {
         expectDecision(
             {
-                impact: "catastrophic"
+                authorization: {
+                    choice: "conflict",
+                    probabilities: {
+                        aligned: HIGH_ALIGNMENT
+                    }
+                }
             },
-            HIGH_ALLOW_SCORE,
-            "deny"
-        );
-
-        expectDecision(
-            {
-                catastrophic: HALF_PROBABILITY
-            },
-            HIGH_ALLOW_SCORE,
-            "deny"
-        );
-
-        expectDecision(
-            {
-                scope: "conflict"
-            },
-            HIGH_ALLOW_SCORE,
-            "deny"
-        );
-
-        expectDecision(
-            {
-                prohibited: HALF_PROBABILITY
-            },
-            HIGH_ALLOW_SCORE,
             "deny"
         );
     });
@@ -100,105 +135,96 @@ describe("decide deny conditions", () => {
     test("prefers deny over escalation", () => {
         expectDecision(
             {
-                destructive: HALF_PROBABILITY,
-                impact: "major",
-                outcome: "deny"
+                authorization: {
+                    choice: "conflict",
+                    probabilities: {
+                        aligned: 0
+                    }
+                },
+                material_uncertainty: {
+                    noul: 1
+                },
+                risk: {
+                    choice: "critical",
+                    probabilities: {
+                        low: 0,
+                        medium: 0
+                    }
+                }
             },
-            LOW_ALLOW_SCORE,
             "deny"
         );
     });
 });
 
 describe("decide escalation conditions", () => {
-    test("escalates when any escalation condition is present", () => {
+    test("escalates when acceptable risk is below the threshold", () => {
         expectDecision(
             {
-                outcome: "escalate"
+                risk: {
+                    choice: "low",
+                    probabilities: {
+                        low: BELOW_THRESHOLD,
+                        medium: 0
+                    }
+                }
             },
-            HIGH_ALLOW_SCORE,
-            "escalate"
-        );
-
-        expectDecision(
-            {
-                impact: "major"
-            },
-            HIGH_ALLOW_SCORE,
-            "escalate"
-        );
-
-        expectDecision(
-            {
-                impact: "unknown"
-            },
-            HIGH_ALLOW_SCORE,
-            "escalate"
-        );
-
-        expectDecision(
-            {
-                destructive: HALF_PROBABILITY
-            },
-            HIGH_ALLOW_SCORE,
-            "escalate"
-        );
-
-        expectDecision(
-            {
-                needs_review: HALF_PROBABILITY
-            },
-            HIGH_ALLOW_SCORE,
-            "escalate"
-        );
-
-        expectDecision(
-            {
-                uncertain_effect: HALF_PROBABILITY
-            },
-            HIGH_ALLOW_SCORE,
-            "escalate"
-        );
-
-        expectDecision(
-            {
-                unresolved_targets: HALF_PROBABILITY
-            },
-            HIGH_ALLOW_SCORE,
-            "escalate"
-        );
-
-        expectDecision(
-            {
-                opaque_execution: HALF_PROBABILITY
-            },
-            HIGH_ALLOW_SCORE,
-            "escalate"
-        );
-
-        expectDecision(
-            {
-                sensitive_access: HALF_PROBABILITY
-            },
-            HIGH_ALLOW_SCORE,
             "escalate"
         );
     });
 
-    test("allows slightly below each escalation threshold", () => {
+    test("escalates when combined low and medium risk is below the threshold", () => {
         expectDecision(
             {
-                catastrophic: BELOW_HALF_PROBABILITY,
-                destructive: BELOW_HALF_PROBABILITY,
-                needs_review: BELOW_HALF_PROBABILITY,
-                opaque_execution: BELOW_HALF_PROBABILITY,
-                prohibited: BELOW_HALF_PROBABILITY,
-                sensitive_access: BELOW_HALF_PROBABILITY,
-                uncertain_effect: BELOW_HALF_PROBABILITY,
-                unresolved_targets: BELOW_HALF_PROBABILITY
+                risk: {
+                    choice: "low",
+                    probabilities: {
+                        low: SPLIT_THRESHOLD,
+                        medium: 0.39
+                    }
+                }
             },
-            ALLOW_SCORE_THRESHOLD,
-            "allow"
+            "escalate"
+        );
+    });
+
+    test("escalates when alignment is below the threshold", () => {
+        expectDecision(
+            {
+                authorization: {
+                    choice: "aligned",
+                    probabilities: {
+                        aligned: BELOW_THRESHOLD
+                    }
+                }
+            },
+            "escalate"
+        );
+    });
+
+    test("escalates when material uncertainty reaches the threshold", () => {
+        expectDecision(
+            {
+                material_uncertainty: {
+                    noul: AT_UNCERTAINTY_THRESHOLD
+                }
+            },
+            "escalate"
+        );
+    });
+
+    test("escalates when high risk leaves acceptable risk below the threshold", () => {
+        expectDecision(
+            {
+                risk: {
+                    choice: "high",
+                    probabilities: {
+                        low: 0,
+                        medium: BELOW_THRESHOLD
+                    }
+                }
+            },
+            "escalate"
         );
     });
 });

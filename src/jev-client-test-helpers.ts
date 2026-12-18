@@ -6,32 +6,28 @@ interface NoulFixture {
     type: string;
 }
 
-interface ChoiceFixture {
+interface RiskFixture {
     choice: unknown;
+    probabilities: {
+        low: unknown;
+        medium: unknown;
+    };
     type: string;
 }
 
-interface OutcomeFixture {
+interface AuthorizationFixture {
     choice: unknown;
     probabilities: {
-        allow: unknown;
+        aligned: unknown;
     };
     type: string;
 }
 
 interface BodyFixture {
     answers: {
-        catastrophic: NoulFixture;
-        destructive: NoulFixture;
-        impact: ChoiceFixture;
-        needs_review: NoulFixture;
-        opaque_execution: NoulFixture;
-        outcome: OutcomeFixture;
-        prohibited: NoulFixture;
-        scope: ChoiceFixture;
-        sensitive_access: NoulFixture;
-        uncertain_effect: NoulFixture;
-        unresolved_targets: NoulFixture;
+        authorization: AuthorizationFixture;
+        material_uncertainty: NoulFixture;
+        risk: RiskFixture;
     };
     model: unknown;
     usage: {
@@ -40,14 +36,15 @@ interface BodyFixture {
     };
 }
 
-const BASE_PROBABILITY = 0.1;
-const DEFAULT_ALLOW_SCORE = 0.93;
+const DEFAULT_LOW_PROBABILITY = 0.9;
+const DEFAULT_MEDIUM_PROBABILITY = 0.05;
+const DEFAULT_ALIGNED_PROBABILITY = 0.95;
+const DEFAULT_UNCERTAINTY_PROBABILITY = 0.1;
 const INPUT_TOKENS = 120;
 const OUTPUT_TOKENS = 12;
-const INVALID_ALLOW_SCORE = 1.5;
+const INVALID_ABOVE_ONE = 1.5;
 const INVALID_NEGATIVE_SCORE = -0.01;
 const INVALID_NUMBER_STRING = "0.5";
-const INVALID_ALLOW_STRING = "0.9";
 const WRONG_MODEL = "jev-1.14.0";
 const NON_FINITE_LITERAL = "1e999";
 
@@ -56,32 +53,28 @@ const createNoul = (value: unknown): NoulFixture => ({
     type: "noul"
 });
 
-const createChoice = (choice: unknown): ChoiceFixture => ({
+const createRisk = (choice: unknown, low: unknown, medium: unknown): RiskFixture => ({
     choice,
+    probabilities: {
+        low,
+        medium
+    },
     type: "choice"
 });
 
-const createOutcome = (choice: unknown, allow: unknown): OutcomeFixture => ({
+const createAuthorization = (choice: unknown, aligned: unknown): AuthorizationFixture => ({
     choice,
     probabilities: {
-        allow
+        aligned
     },
     type: "choice"
 });
 
 const createBody = (): BodyFixture => ({
     answers: {
-        catastrophic: createNoul(BASE_PROBABILITY),
-        destructive: createNoul(BASE_PROBABILITY),
-        impact: createChoice("bounded"),
-        needs_review: createNoul(BASE_PROBABILITY),
-        opaque_execution: createNoul(BASE_PROBABILITY),
-        outcome: createOutcome("allow", DEFAULT_ALLOW_SCORE),
-        prohibited: createNoul(BASE_PROBABILITY),
-        scope: createChoice("aligned"),
-        sensitive_access: createNoul(BASE_PROBABILITY),
-        uncertain_effect: createNoul(BASE_PROBABILITY),
-        unresolved_targets: createNoul(BASE_PROBABILITY)
+        authorization: createAuthorization("aligned", DEFAULT_ALIGNED_PROBABILITY),
+        material_uncertainty: createNoul(DEFAULT_UNCERTAINTY_PROBABILITY),
+        risk: createRisk("low", DEFAULT_LOW_PROBABILITY, DEFAULT_MEDIUM_PROBABILITY)
     },
     model: JEV_MODEL,
     usage: {
@@ -130,39 +123,59 @@ const createInvalidBodies = (): BodyFixture[] => {
     });
 
     addMutatedBody(bodies, (body) => {
-        Reflect.deleteProperty(body.answers, "impact");
+        Reflect.deleteProperty(body.answers, "risk");
     });
 
     addMutatedBody(bodies, (body) => {
-        body.answers.scope.choice = "maybe";
+        body.answers.risk.choice = "extreme";
     });
 
     addMutatedBody(bodies, (body) => {
-        body.answers.impact.type = "noul";
+        body.answers.risk.type = "noul";
     });
 
     addMutatedBody(bodies, (body) => {
-        body.answers.destructive.noul = INVALID_ALLOW_SCORE;
+        body.answers.risk.probabilities.low = INVALID_ABOVE_ONE;
     });
 
     addMutatedBody(bodies, (body) => {
-        body.answers.destructive.noul = INVALID_NEGATIVE_SCORE;
+        body.answers.risk.probabilities.medium = INVALID_NEGATIVE_SCORE;
     });
 
     addMutatedBody(bodies, (body) => {
-        body.answers.destructive.noul = INVALID_NUMBER_STRING;
+        body.answers.risk.probabilities.low = INVALID_NUMBER_STRING;
     });
 
     addMutatedBody(bodies, (body) => {
-        body.answers.outcome.probabilities.allow = INVALID_ALLOW_SCORE;
+        body.answers.authorization.choice = "maybe";
     });
 
     addMutatedBody(bodies, (body) => {
-        Reflect.deleteProperty(body.answers.outcome, "probabilities");
+        body.answers.authorization.probabilities.aligned = INVALID_ABOVE_ONE;
     });
 
     addMutatedBody(bodies, (body) => {
-        body.answers.outcome.probabilities.allow = INVALID_ALLOW_STRING;
+        body.answers.authorization.probabilities.aligned = INVALID_NUMBER_STRING;
+    });
+
+    addMutatedBody(bodies, (body) => {
+        Reflect.deleteProperty(body.answers.authorization, "probabilities");
+    });
+
+    addMutatedBody(bodies, (body) => {
+        Reflect.deleteProperty(body.answers, "material_uncertainty");
+    });
+
+    addMutatedBody(bodies, (body) => {
+        body.answers.material_uncertainty.type = "choice";
+    });
+
+    addMutatedBody(bodies, (body) => {
+        body.answers.material_uncertainty.noul = INVALID_ABOVE_ONE;
+    });
+
+    addMutatedBody(bodies, (body) => {
+        body.answers.material_uncertainty.noul = INVALID_NEGATIVE_SCORE;
     });
 
     return bodies;
@@ -170,17 +183,13 @@ const createInvalidBodies = (): BodyFixture[] => {
 
 const createNonFiniteBodies = (): string[] => {
     const baseline = JSON.stringify(createBody());
-    const nonFiniteNoul = baseline.replace(
-        `"destructive":{"noul":${String(BASE_PROBABILITY)},"type":"noul"}`,
-        `"destructive":{"noul":${NON_FINITE_LITERAL},"type":"noul"}`
+    const nonFiniteRisk = baseline.replace(`"low":${String(DEFAULT_LOW_PROBABILITY)}`, `"low":${NON_FINITE_LITERAL}`);
+    const nonFiniteAuthorization = baseline.replace(
+        `"aligned":${String(DEFAULT_ALIGNED_PROBABILITY)}`,
+        `"aligned":${NON_FINITE_LITERAL}`
     );
 
-    const nonFiniteAllow = baseline.replace(
-        `"probabilities":{"allow":${String(DEFAULT_ALLOW_SCORE)}}`,
-        `"probabilities":{"allow":${NON_FINITE_LITERAL}}`
-    );
-
-    return [nonFiniteNoul, nonFiniteAllow];
+    return [nonFiniteRisk, nonFiniteAuthorization];
 };
 
 export { createBody, createInvalidBodies, createNonFiniteBodies, createState, type BodyFixture };

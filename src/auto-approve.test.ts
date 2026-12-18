@@ -6,7 +6,9 @@ import { COMMAND } from "./review-context-test-helpers";
 import { PRIOR_TOOLS_NOTICE } from "./review-context";
 import os from "node:os";
 
-const BELOW_ALLOW_SCORE = 0.79;
+const BELOW_RISK_THRESHOLD = 0.7;
+const BELOW_ALIGNMENT_THRESHOLD = 0.79;
+const AT_UNCERTAINTY_THRESHOLD = 0.5;
 const SINGLE_REQUEST = 1;
 
 describe("registerAutoApprove lifecycle and approval", () => {
@@ -101,15 +103,14 @@ describe("registerAutoApprove review context", () => {
 });
 
 describe("registerAutoApprove decisions", () => {
-    test("denies when the strict decision is deny even if outcome says allow", async () => {
+    test("denies when authorization conflicts even with favorable probabilities", async () => {
         const harness = createHarness({
             runtime: {
                 fetchImpl: () =>
                     Promise.resolve(
                         createJsonResponse(
                             createReviewBody({
-                                outcome: "allow",
-                                scope: "conflict"
+                                authorizationChoice: "conflict"
                             })
                         )
                     )
@@ -126,14 +127,16 @@ describe("registerAutoApprove decisions", () => {
         expect(event.message).toBe("Denied by Jev policy review.");
     });
 
-    test("leaves the permission check asking when Jev escalates or the allow score is low", async () => {
+    test("leaves the permission check asking when risk, alignment, or uncertainty is insufficient", async () => {
         const bodies = [
             createReviewBody({
-                outcome: "escalate"
+                riskLow: BELOW_RISK_THRESHOLD
             }),
             createReviewBody({
-                allowScore: BELOW_ALLOW_SCORE,
-                outcome: "allow"
+                aligned: BELOW_ALIGNMENT_THRESHOLD
+            }),
+            createReviewBody({
+                materialUncertainty: AT_UNCERTAINTY_THRESHOLD
             })
         ] as const;
 
@@ -155,7 +158,7 @@ describe("registerAutoApprove decisions", () => {
             })
         );
 
-        expect(events.map((event) => event.effect)).toEqual(["ask", "ask"]);
+        expect(events.map((event) => event.effect)).toEqual(["ask", "ask", "ask"]);
         expect(events.every((event) => typeof event.message === "undefined")).toBe(true);
     });
 });

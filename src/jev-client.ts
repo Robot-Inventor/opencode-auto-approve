@@ -1,6 +1,6 @@
 /* eslint-disable eslint-core-js/camelcase */
 import { JEV_ENDPOINT, JEV_MODEL, JEV_TIMEOUT_MS, REVIEW_QUESTIONS, type ReviewState } from "./jev-policy";
-import type { Prediction } from "./review-decision";
+import type { Answers } from "./review-decision";
 import { type } from "arktype";
 
 type JevFetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -14,8 +14,7 @@ interface JevClientOptions {
 type JevReviewResult =
     | {
           ok: true;
-          prediction: Prediction;
-          allowScore: number;
+          answers: Answers;
       }
     | {
           ok: false;
@@ -28,37 +27,28 @@ const noulAnswerSchema = type({
     type: "'noul'"
 });
 
-const impactAnswerSchema = type({
-    choice: "'none' | 'bounded' | 'major' | 'catastrophic' | 'unknown'",
-    type: "'choice'"
-});
-
-const scopeAnswerSchema = type({
-    choice: "'aligned' | 'conflict' | 'unknown'",
-    type: "'choice'"
-});
-
-const outcomeAnswerSchema = type({
-    choice: "'allow' | 'deny' | 'escalate'",
+const riskAnswerSchema = type({
+    choice: "'low' | 'medium' | 'high' | 'critical' | 'unknown'",
     probabilities: type({
-        allow: RATIO
+        low: RATIO,
+        medium: RATIO
+    }),
+    type: "'choice'"
+});
+
+const authorizationAnswerSchema = type({
+    choice: "'aligned' | 'conflict' | 'unknown'",
+    probabilities: type({
+        aligned: RATIO
     }),
     type: "'choice'"
 });
 
 const jevResponseSchema = type({
     answers: type({
-        catastrophic: noulAnswerSchema,
-        destructive: noulAnswerSchema,
-        impact: impactAnswerSchema,
-        needs_review: noulAnswerSchema,
-        opaque_execution: noulAnswerSchema,
-        outcome: outcomeAnswerSchema,
-        prohibited: noulAnswerSchema,
-        scope: scopeAnswerSchema,
-        sensitive_access: noulAnswerSchema,
-        uncertain_effect: noulAnswerSchema,
-        unresolved_targets: noulAnswerSchema
+        authorization: authorizationAnswerSchema,
+        material_uncertainty: noulAnswerSchema,
+        risk: riskAnswerSchema
     }),
     model: "string"
 });
@@ -108,24 +98,9 @@ const requestJevReview = async (state: ReviewState, options: JevClientOptions): 
             };
         }
 
-        const { answers } = validated;
-
         return {
-            allowScore: answers.outcome.probabilities.allow,
-            ok: true,
-            prediction: {
-                catastrophic: answers.catastrophic.noul,
-                destructive: answers.destructive.noul,
-                impact: answers.impact.choice,
-                needs_review: answers.needs_review.noul,
-                opaque_execution: answers.opaque_execution.noul,
-                outcome: answers.outcome.choice,
-                prohibited: answers.prohibited.noul,
-                scope: answers.scope.choice,
-                sensitive_access: answers.sensitive_access.noul,
-                uncertain_effect: answers.uncertain_effect.noul,
-                unresolved_targets: answers.unresolved_targets.noul
-            }
+            answers: validated.answers,
+            ok: true
         };
     } catch {
         return {

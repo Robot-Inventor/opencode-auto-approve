@@ -12,8 +12,10 @@ import { createBody, createInvalidBodies, createNonFiniteBodies, createState } f
 import { describe, expect, test } from "vitest";
 import { requestJevReview } from "./jev-client";
 
-const EXPECTED_PROBABILITY = 0.1;
-const EXPECTED_ALLOW_SCORE = 0.93;
+const EXPECTED_LOW_PROBABILITY = 0.9;
+const EXPECTED_MEDIUM_PROBABILITY = 0.05;
+const EXPECTED_ALIGNED_PROBABILITY = 0.95;
+const EXPECTED_UNCERTAINTY = 0.1;
 const HTTP_SERVER_ERROR = 500;
 const TIMEOUT_MS = 20;
 
@@ -47,7 +49,7 @@ describe("requestJevReview transport", () => {
 });
 
 describe("requestJevReview result validation", () => {
-    test("parses the prediction and allow score from a valid response", async () => {
+    test("parses the answers from a valid response", async () => {
         const fetchImpl = createFetch(() => createJsonResponse(createBody()));
         const result = await requestJevReview(createState(), {
             apiKey: TEST_KEY,
@@ -55,21 +57,28 @@ describe("requestJevReview result validation", () => {
         });
 
         expect(result).toEqual({
-            allowScore: EXPECTED_ALLOW_SCORE,
-            ok: true,
-            prediction: {
-                catastrophic: EXPECTED_PROBABILITY,
-                destructive: EXPECTED_PROBABILITY,
-                impact: "bounded",
-                needs_review: EXPECTED_PROBABILITY,
-                opaque_execution: EXPECTED_PROBABILITY,
-                outcome: "allow",
-                prohibited: EXPECTED_PROBABILITY,
-                scope: "aligned",
-                sensitive_access: EXPECTED_PROBABILITY,
-                uncertain_effect: EXPECTED_PROBABILITY,
-                unresolved_targets: EXPECTED_PROBABILITY
-            }
+            answers: {
+                authorization: {
+                    choice: "aligned",
+                    probabilities: {
+                        aligned: EXPECTED_ALIGNED_PROBABILITY
+                    },
+                    type: "choice"
+                },
+                material_uncertainty: {
+                    noul: EXPECTED_UNCERTAINTY,
+                    type: "noul"
+                },
+                risk: {
+                    choice: "low",
+                    probabilities: {
+                        low: EXPECTED_LOW_PROBABILITY,
+                        medium: EXPECTED_MEDIUM_PROBABILITY
+                    },
+                    type: "choice"
+                }
+            },
+            ok: true
         });
     });
 
