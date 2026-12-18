@@ -55,14 +55,22 @@ const CANCELLED_RESULT = {
     truncated: false
 } as const satisfies CommandResult;
 
+const sendKillSignal = (pid: number): boolean => {
+    try {
+        process.kill(pid, "SIGKILL");
+
+        return true;
+    } catch {
+        return false;
+    }
+};
+
 const killProcessTree = (pid?: number): void => {
     if (typeof pid === "undefined") return;
 
     if (process.platform !== "win32") {
-        try {
-            process.kill(pid, "SIGKILL");
-        } catch {
-            return;
+        if (!sendKillSignal(-pid)) {
+            sendKillSignal(pid);
         }
 
         return;
@@ -78,6 +86,7 @@ const spawnCommand = (options: StartHostCommandOptions, writer: CommandOutputWri
     try {
         return spawn(options.shell, options.args, {
             cwd: options.cwd,
+            detached: process.platform !== "win32",
             env: options.env,
             stdio: ["ignore", "pipe", "pipe"],
             windowsHide: true,

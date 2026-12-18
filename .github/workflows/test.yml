@@ -33,3 +33,53 @@ jobs:
                   $rg.Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
             - run: bun run test
+
+    test-linux:
+        runs-on: ubuntu-latest
+
+        permissions:
+            contents: read
+
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+
+            - name: Install bubblewrap and search tools
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install --yes bubblewrap ripgrep slirp4netns iptables iproute2 util-linux
+
+            - name: Verify Bubblewrap version
+              run: |
+                  version="$(bwrap --version)"
+                  echo "$version"
+                  bun -e '
+                      const output = process.argv[1] ?? "";
+                      const [name, rawToken] = output.trim().split(/\s+/);
+                      if (typeof rawToken === "undefined" || name?.toLowerCase() !== "bubblewrap") {
+                          console.error("Could not parse Bubblewrap version: " + output);
+                          process.exit(1);
+                      }
+                      const marker = rawToken.lastIndexOf("+really");
+                      const token = marker === -1 ? rawToken : rawToken.slice(marker + 7);
+                      const [majorText, minorText] = token.split(".");
+                      const major = Number.parseInt(majorText ?? "", 10);
+                      const minor = Number.parseInt(minorText ?? "", 10);
+                      if (!Number.isInteger(major) || !Number.isInteger(minor)) {
+                          console.error("Could not parse Bubblewrap version: " + output);
+                          process.exit(1);
+                      }
+                      if (major === 0 && minor < 11) {
+                          console.error("Bubblewrap 0.11 or newer is required");
+                          process.exit(1);
+                      }
+                  ' "$version"
+
+            - name: Allow unprivileged user namespaces for sandbox tests
+              run: |
+                  if sysctl kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
+                      sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+                  fi
+
+            - run: bun install --frozen-lockfile
+            - run: bun run test

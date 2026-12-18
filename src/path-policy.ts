@@ -11,6 +11,7 @@ import type { SandboxOptions } from "./options";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { platform } from "./platform";
 
 interface SandboxPathPolicy {
     deniedPaths: string[];
@@ -21,37 +22,9 @@ interface SandboxPathPolicy {
 
 type PathAccess = "read" | "write";
 
-const WINDOWS_DRIVE_PATH_PREFIX = /^\/(?<drive>[A-Za-z]):(?:[\\/]|$)/u;
-const WINDOWS_DRIVE_LETTER_PREFIX = /^\/(?<drive>[A-Za-z])(?:\/|$)/u;
-const WINDOWS_CYGDRIVE_PREFIX = /^\/cygdrive\/(?<drive>[A-Za-z])(?:\/|$)/u;
-const WINDOWS_MNT_PREFIX = /^\/mnt\/(?<drive>[A-Za-z])(?:\/|$)/u;
-const WINDOWS_HOME_PREFIX = "~\\";
-const HOME_PREFIX = "~/";
-
-const windowsPath = (value: string): string => {
-    if (process.platform !== "win32") return value;
-
-    return value
-        .replace(WINDOWS_DRIVE_PATH_PREFIX, (_match: string, drive: string) => `${drive.toUpperCase()}:/`)
-        .replace(WINDOWS_DRIVE_LETTER_PREFIX, (_match: string, drive: string) => `${drive.toUpperCase()}:/`)
-        .replace(WINDOWS_CYGDRIVE_PREFIX, (_match: string, drive: string) => `${drive.toUpperCase()}:/`)
-        .replace(WINDOWS_MNT_PREFIX, (_match: string, drive: string) => `${drive.toUpperCase()}:/`);
-};
-
 const resolveRequestedPath = (value: string, workspace: string): string => {
-    const normalized = windowsPath(value);
-    const home = os.homedir();
-    const homeRelative =
-        normalized.startsWith(HOME_PREFIX) ||
-        (process.platform === "win32" && normalized.startsWith(WINDOWS_HOME_PREFIX));
-
-    let expanded = normalized;
-
-    if (normalized === "~") {
-        expanded = home;
-    } else if (homeRelative) {
-        expanded = path.join(home, normalized.slice(HOME_PREFIX.length));
-    }
+    const normalized = platform.paths.normalizeRequestedPath(value);
+    const expanded = platform.paths.expandHome(normalized) ?? normalized;
 
     return path.resolve(workspace, expanded);
 };
@@ -60,15 +33,21 @@ const uniquePaths = (paths: string[]): string[] => {
     const seen = new Set<string>();
     const result: string[] = [];
 
+    const addPath = (value: string): void => {
+        const key = platform.paths.pathKey(value);
+
+        if (!seen.has(key)) {
+            seen.add(key);
+            result.push(value);
+        }
+    };
+
     for (const value of paths) {
         if (value !== "") {
-            const resolved = resolveRealPath(value);
-            const key = resolved.toLowerCase();
+            const absolute = path.resolve(value);
 
-            if (!seen.has(key)) {
-                seen.add(key);
-                result.push(resolved);
-            }
+            addPath(absolute);
+            addPath(resolveRealPath(absolute));
         }
     }
 
@@ -77,20 +56,9 @@ const uniquePaths = (paths: string[]): string[] => {
 
 const existingPaths = (paths: string[]): string[] => uniquePaths(paths.filter((value) => fs.existsSync(value)));
 
-const readOnlySystemPaths = (): string[] => {
-    const environment = process.env;
-    const pathDirectories = (environment["PATH"] ?? environment["Path"] ?? "").split(path.delimiter);
-    const candidates = [
-        environment["SystemRoot"],
-        environment["WINDIR"],
-        environment["ProgramFiles"],
-        environment["ProgramFiles(x86)"],
-        environment["ProgramData"],
-        ...pathDirectories
-    ].filter((value): value is string => typeof value !== "undefined");
+const readOnlySystemPaths = (): string[] => existingPaths(platform.paths.readOnlySystemPaths());
 
-    return existingPaths(candidates);
-};
+const toKey = (value: string): string => platform.paths.pathKey(value);
 
 const isPathWriteProtected = (policy: SandboxPathPolicy, target: string): boolean =>
     policy.writeProtectedPaths.some((protectedPath) => isPathWithin(protectedPath, target));
@@ -131,7 +99,7 @@ const createSandboxPathPolicy = (
         ...options.readonlyPaths.map((value) => path.resolve(workspace, value))
     ]);
 
-    const writableKeys = new Set(readwritePaths.map((value) => value.toLowerCase()));
+    const writableKeys = new Set(readwritePaths.map((value) => toKey(value)));
     const deniedPaths = uniquePaths([
         runtimeDirectory,
         ...credentialDeniedHomePaths(),
@@ -140,19 +108,19 @@ const createSandboxPathPolicy = (
 
     return {
         deniedPaths,
-        readonlyPaths: readonlyPaths.filter((value) => !writableKeys.has(value.toLowerCase())),
+        readonlyPaths: readonlyPaths.filter((value) => !writableKeys.has(toKey(value))),
         readwritePaths,
         writeProtectedPaths
     };
 };
 
 const appendMissingPaths = (basePaths: readonly string[], additions: readonly string[]): string[] => {
-    const seen = new Set(basePaths.map((value) => value.toLowerCase()));
+    const seen = new Set(basePaths.map((value) => toKey(value)));
     const result = [...basePaths];
 
     for (const addition of additions) {
         const resolved = resolveRealPath(addition);
-        const key = resolved.toLowerCase();
+        const key = toKey(resolved);
 
         if (!seen.has(key)) {
             seen.add(key);

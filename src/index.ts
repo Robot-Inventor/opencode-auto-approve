@@ -1,12 +1,12 @@
 import { type MxcRuntime, createMxcRuntime } from "./sandbox";
 import { type SandboxOptions, loadSandboxOptions, resolveSandboxConfigDirectory } from "./options";
+import { isSupportedPlatform, platform } from "./platform";
 import type { Context } from "@opencode/plugin/promise/plugin";
 import { Plugin } from "@opencode/plugin";
 import { registerAutoApprove } from "./auto-approve";
 import { registerFileAccessGuard } from "./file-guard";
 import { registerSandboxedSearch } from "./sandboxed-search";
 import { registerUnsandboxedShell } from "./unsandboxed";
-import { resolveHostShell } from "./shell";
 
 interface Registration {
     dispose(): Promise<void>;
@@ -50,10 +50,14 @@ const setupRegistrations = async (
         });
 
         fileGuard = await registerFileAccessGuard(ctx, runtime.pathPolicy, options.onUnpermittedPath);
-        toolRegistration = await registerUnsandboxedShell(ctx, () => observedShell ?? resolveHostShell());
+        toolRegistration = await registerUnsandboxedShell(
+            ctx,
+            () => observedShell ?? platform.shell.resolveHostShell()
+        );
+
         shellGuidance = await ctx.tool.transform((editor) => {
             editor.update("shell", (tool) => {
-                tool.description = `${tool.description}\n\nThis tool runs inside the Windows sandbox. Always try this tool first for shell commands. If the sandbox blocks a command, use shell_unsandboxed instead; it runs directly on the host and requires user approval.`;
+                tool.description = `${tool.description}\n\nThis tool runs inside the ${platform.displayName} sandbox. Always try this tool first for shell commands. If the sandbox blocks a command, use shell_unsandboxed instead; it runs directly on the host and requires user approval.`;
             });
         });
 
@@ -74,7 +78,7 @@ const setupRegistrations = async (
 export default Plugin.define({
     id: "opencode-auto-approve",
     async setup(ctx) {
-        if (process.platform !== "win32") return;
+        if (!isSupportedPlatform) return;
 
         const configDirectory = resolveSandboxConfigDirectory();
         const options = loadSandboxOptions(configDirectory);

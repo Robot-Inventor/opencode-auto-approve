@@ -67,7 +67,10 @@ describe("createSandboxPathPolicy", () => {
 
             const target = path.join(workspace, "file.txt");
 
-            expect(policy.readwritePaths.map(normalized)).toContain(normalized(workspace));
+            expect(policy.readwritePaths.map(normalized)).toEqual(
+                expect.arrayContaining([normalized(workspace), normalized(link)])
+            );
+
             expect(isPathAllowed(policy, resolveRealPath(target), "write")).toBe(true);
         } finally {
             fs.rmSync(root, { force: true, recursive: true });

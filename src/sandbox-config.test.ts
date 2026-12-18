@@ -5,7 +5,21 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const windowsOnly = process.platform === "win32" ? test : test.skip;
+const supportedPlatform = process.platform === "win32" || process.platform === "linux" ? test : test.skip;
+const isWindows = process.platform === "win32";
+
+const readFileCommand = (filePath: string): string => (isWindows ? `type "${filePath}"` : `cat "${filePath}"`);
+
+const deleteFileCommand = (filePath: string): string => (isWindows ? `del /q "${filePath}"` : `rm -f "${filePath}"`);
+
+const renameCommand = (source: string, target: string): string =>
+    isWindows ? `ren "${source}" "${target}"` : `mv "${source}" "${target}"`;
+
+const removeDirectoryCommand = (directory: string, recursive = false): string => {
+    if (isWindows) return recursive ? `rd /s /q "${directory}"` : `rd "${directory}"`;
+
+    return recursive ? `rm -rf "${directory}"` : `rmdir "${directory}"`;
+};
 
 interface ConfigFixture {
     cleanup(): void;
@@ -54,13 +68,13 @@ const createProtectedRuntime = (fixture: ConfigFixture): MxcRuntime =>
     );
 
 describe("MXC sandbox config protection", () => {
-    windowsOnly("denies writes to the sandbox config directory while allowing reads", () => {
+    supportedPlatform("denies writes to the sandbox config directory while allowing reads", () => {
         const fixture = createConfigFixture(true);
         const runtime = createProtectedRuntime(fixture);
 
         try {
             const allowed = runPrepared(runtime, createEvent(fixture.workspace, `echo ok> "${fixture.workspaceFile}"`));
-            const read = runPrepared(runtime, createEvent(fixture.workspace, `type "${fixture.configFile}"`));
+            const read = runPrepared(runtime, createEvent(fixture.workspace, readFileCommand(fixture.configFile)));
             const write = runPrepared(runtime, createEvent(fixture.workspace, `echo changed> "${fixture.configFile}"`));
             const create = runPrepared(runtime, createEvent(fixture.workspace, `echo new> "${fixture.newFile}"`));
 
@@ -78,25 +92,25 @@ describe("MXC sandbox config protection", () => {
         }
     });
 
-    windowsOnly("blocks deletion and renaming in the sandbox config directory", () => {
+    supportedPlatform("blocks deletion and renaming in the sandbox config directory", () => {
         const fixture = createConfigFixture(true);
         const runtime = createProtectedRuntime(fixture);
 
         try {
-            runPrepared(runtime, createEvent(fixture.workspace, `del /q "${fixture.configFile}"`));
+            runPrepared(runtime, createEvent(fixture.workspace, deleteFileCommand(fixture.configFile)));
             const renameFile = runPrepared(
                 runtime,
-                createEvent(fixture.workspace, `ren "${fixture.configFile}" "renamed.json"`)
+                createEvent(fixture.workspace, renameCommand(fixture.configFile, "renamed.json"))
             );
 
             const renameDirectory = runPrepared(
                 runtime,
-                createEvent(fixture.workspace, `ren "${fixture.configDirectory}" "moved"`)
+                createEvent(fixture.workspace, renameCommand(fixture.configDirectory, "moved"))
             );
 
             const removeDirectory = runPrepared(
                 runtime,
-                createEvent(fixture.workspace, `rd /s /q "${fixture.configDirectory}"`)
+                createEvent(fixture.workspace, removeDirectoryCommand(fixture.configDirectory, true))
             );
 
             expect(fs.readFileSync(fixture.configFile, "utf8")).toBe("sandbox-policy");
@@ -111,14 +125,17 @@ describe("MXC sandbox config protection", () => {
         }
     });
 
-    windowsOnly("protects a sandbox config directory that does not exist at setup", () => {
+    supportedPlatform("protects a sandbox config directory that does not exist at setup", () => {
         const fixture = createConfigFixture(false);
         const runtime = createProtectedRuntime(fixture);
 
         try {
             const allowed = runPrepared(runtime, createEvent(fixture.workspace, `echo ok> "${fixture.workspaceFile}"`));
             const write = runPrepared(runtime, createEvent(fixture.workspace, `echo changed> "${fixture.configFile}"`));
-            const remove = runPrepared(runtime, createEvent(fixture.workspace, `rd "${fixture.configDirectory}"`));
+            const remove = runPrepared(
+                runtime,
+                createEvent(fixture.workspace, removeDirectoryCommand(fixture.configDirectory))
+            );
 
             expect(allowed.status).toBe(SUCCESS_EXIT_CODE);
             expect(fs.existsSync(fixture.workspaceFile)).toBe(true);

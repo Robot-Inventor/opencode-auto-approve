@@ -1,7 +1,7 @@
-import { isPathWithin, resolveRealPath } from "./path-utils";
 import fs from "node:fs";
-import os from "node:os";
+import { isPathWithin } from "./path-utils";
 import path from "node:path";
+import { platform } from "./platform";
 
 const CREDENTIAL_DIRECTORY_NAMES = new Set([".aws", ".kube", "secrets"]);
 
@@ -17,39 +17,6 @@ const PROTECTED_CONFIG_NAMES = new Set([
     "opencode.jsonc",
     ".mcp.json"
 ]);
-
-const PROTECTED_HOME_DIRECTORY_NAMES = [".claude", ".codex", path.join(".config", "opencode")] as const;
-
-const CREDENTIAL_DENIED_HOME_ENTRIES = [
-    ".ssh",
-    ".aws",
-    path.join(".config", "gcloud"),
-    ".azure",
-    ".okta",
-    ".vault-token",
-    path.join(".terraform.d", "credentials.tfrc.json"),
-    ".terraformrc",
-    ".gnupg",
-    ".git-credentials",
-    path.join(".config", "git", "credentials"),
-    ".netrc",
-    "_netrc",
-    ".pgpass",
-    path.join(".codex", "auth.json"),
-    path.join(".claude", ".credentials.json"),
-    ".claude.json"
-] as const;
-
-const CREDENTIAL_READONLY_HOME_ENTRIES = [
-    ".npmrc",
-    ".kube",
-    path.join(".config", "gh", "hosts.yml"),
-    path.join(".docker", "config.json")
-] as const;
-
-const CREDENTIAL_ROAMING_ENTRIES = ["gcloud", "terraform.rc", "gnupg", path.join("postgresql", "pgpass.conf")] as const;
-
-const CREDENTIAL_READONLY_ROAMING_ENTRIES = [path.join("GitHub CLI", "hosts.yml")] as const;
 
 const ENV_FILE_PREFIX = ".env.";
 const ENV_FILE_NAME = ".env";
@@ -74,7 +41,11 @@ interface BlockedPathPair {
 }
 
 const relativeWithin = (workspace: string, target: string): string | null => {
-    const relative = path.relative(path.resolve(workspace).toLowerCase(), path.resolve(target).toLowerCase());
+    const relative = path.relative(
+        platform.paths.pathKey(path.resolve(workspace)),
+        platform.paths.pathKey(path.resolve(target))
+    );
+
     const isOutside = relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative);
 
     return isOutside ? null : relative;
@@ -99,63 +70,18 @@ const isWorkspaceCredentialName = (name: string): boolean => {
     );
 };
 
-const HOME_DIRECTORY = os.homedir();
-const ROAMING_APP_DATA = ((): string => {
-    const { APPDATA } = process.env;
+const HOME_BLOCKED_PATHS = [
+    ...platform.paths.credentialDeniedHomePaths(),
+    ...platform.paths.credentialReadonlyHomePaths()
+] as const;
 
-    if (typeof APPDATA === "string" && APPDATA !== "") return APPDATA;
+const protectedHomePaths = platform.paths.protectedHomeDirectories();
 
-    return path.join(HOME_DIRECTORY, "AppData", "Roaming");
-})();
+const credentialDeniedHomePaths = (): readonly string[] => platform.paths.credentialDeniedHomePaths();
 
-const canonicalizeHomePath = (value: string): string => {
-    try {
-        return resolveRealPath(value);
-    } catch {
-        return path.resolve(value);
-    }
-};
+const credentialReadonlyHomePaths = (): readonly string[] => platform.paths.credentialReadonlyHomePaths();
 
-const expandHomePaths = (entries: readonly string[], base: string): string[] =>
-    entries.map((entry) => path.resolve(base, entry));
-
-const withCanonicalPaths = (paths: readonly string[]): readonly string[] => {
-    const seen = new Set<string>();
-    const result: string[] = [];
-
-    for (const value of paths) {
-        for (const candidate of [value, canonicalizeHomePath(value)]) {
-            const key = candidate.toLowerCase();
-
-            if (!seen.has(key)) {
-                seen.add(key);
-                result.push(candidate);
-            }
-        }
-    }
-
-    return result;
-};
-
-const CREDENTIAL_DENIED_HOME_PATHS = withCanonicalPaths([
-    ...expandHomePaths(CREDENTIAL_DENIED_HOME_ENTRIES, HOME_DIRECTORY),
-    ...expandHomePaths(CREDENTIAL_ROAMING_ENTRIES, ROAMING_APP_DATA)
-]);
-
-const CREDENTIAL_READONLY_HOME_PATHS = withCanonicalPaths([
-    ...expandHomePaths(CREDENTIAL_READONLY_HOME_ENTRIES, HOME_DIRECTORY),
-    ...expandHomePaths(CREDENTIAL_READONLY_ROAMING_ENTRIES, ROAMING_APP_DATA)
-]);
-
-const PROTECTED_HOME_PATHS = withCanonicalPaths(expandHomePaths(PROTECTED_HOME_DIRECTORY_NAMES, HOME_DIRECTORY));
-
-const HOME_BLOCKED_PATHS = [...CREDENTIAL_DENIED_HOME_PATHS, ...CREDENTIAL_READONLY_HOME_PATHS] as const;
-
-const credentialDeniedHomePaths = (): readonly string[] => CREDENTIAL_DENIED_HOME_PATHS;
-
-const credentialReadonlyHomePaths = (): readonly string[] => CREDENTIAL_READONLY_HOME_PATHS;
-
-const protectedHomeDirectories = (): readonly string[] => PROTECTED_HOME_PATHS;
+const protectedHomeDirectories = (): readonly string[] => platform.paths.protectedHomeDirectories();
 
 const matchesEnvPath = (target: string): boolean =>
     relativeSegments(path.resolve(target).toLowerCase()).some((segment) => isEnvFileName(segment));
@@ -179,7 +105,7 @@ const isAlwaysBlockedPathPair = ({ realWorkspace, requested, resolved, workspace
     isAlwaysBlockedPath(requested, workspace) || isAlwaysBlockedPath(resolved, realWorkspace);
 
 const isProtectedConfigPath = (target: string, workspace: string): boolean => {
-    if (PROTECTED_HOME_PATHS.some((directory) => isPathWithin(directory, target))) return true;
+    if (protectedHomePaths.some((directory) => isPathWithin(directory, target))) return true;
 
     const relative = relativeWithin(workspace, target);
 

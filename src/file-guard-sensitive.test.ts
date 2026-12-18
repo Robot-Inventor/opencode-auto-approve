@@ -44,6 +44,10 @@ const HOME_DENIED_PATHS = [
     [".kube", "config"]
 ].map((parts) => path.join(os.homedir(), ...parts));
 
+const configuredXdgConfigHome = process.platform === "linux" ? (process.env["XDG_CONFIG_HOME"] ?? "") : "";
+const CONFIG_HOME =
+    configuredXdgConfigHome === "" ? path.join(os.homedir(), ".config") : path.resolve(configuredXdgConfigHome);
+
 describe("file access guard built-in credential protection", () => {
     test("denies credential files and .env while allowing .env.example even when configured to allow", async () => {
         const fixture = createFixture();
@@ -116,7 +120,7 @@ describe("file access guard built-in credential protection", () => {
                 path.join("packages", "app", ".mcp.json"),
                 path.join(os.homedir(), ".claude", "settings.json"),
                 path.join(os.homedir(), ".codex", "config.toml"),
-                path.join(os.homedir(), ".config", "opencode", "opencode.json")
+                path.join(CONFIG_HOME, "opencode", "opencode.json")
             ] as const;
 
             const outcomes = await Promise.all(

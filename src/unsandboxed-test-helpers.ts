@@ -1,6 +1,10 @@
 import type { Context } from "@opencode/plugin/promise/plugin";
 import { expect } from "vitest";
+import { platform } from "./platform";
 import { registerUnsandboxedShell } from "./unsandboxed";
+
+const DEFAULT_HOST_SHELL =
+    process.platform === "win32" ? (process.env["ComSpec"] ?? "cmd.exe") : platform.shell.resolveHostShell();
 
 interface PermissionInput {
     action?: unknown;
@@ -140,7 +144,7 @@ const createHarness = (options: HarnessOptions = {}): TestHarness => {
     const setup = async (): Promise<TestSetup> => {
         const registration = await registerUnsandboxedShell(
             ctx as unknown as Context,
-            () => options.shell ?? process.env["ComSpec"] ?? "cmd.exe"
+            () => options.shell ?? DEFAULT_HOST_SHELL
         );
 
         const [tool] = tools;
@@ -189,4 +193,10 @@ const expectEscapedCommandNotification = (notification: SyntheticInput, command:
     expect(notification.text).not.toContain(`command="${command}"`);
 };
 
-export { createHarness, expectBackgroundStart, expectCompletedNotification, expectEscapedCommandNotification };
+export {
+    DEFAULT_HOST_SHELL,
+    createHarness,
+    expectBackgroundStart,
+    expectCompletedNotification,
+    expectEscapedCommandNotification
+};

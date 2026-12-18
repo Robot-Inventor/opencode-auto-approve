@@ -1,4 +1,5 @@
 import path from "node:path";
+import { platform } from "./platform";
 import { type } from "arktype";
 
 const MAX_LINE_CHARS = 2_000;
@@ -16,8 +17,6 @@ const INVALID_MATCH_MESSAGE = "Invalid ripgrep match output";
 const INVALID_JSON_MESSAGE = "Invalid ripgrep JSON output";
 const ABSOLUTE_OFFSET_KEY = "absolute_offset";
 const LINE_NUMBER_KEY = "line_number";
-const LEADING_DOT_PREFIXES = /^(?:\.[\\/])+/u;
-const LEADING_SLASHES = /^[\\/]+/u;
 const textEncoder = new TextEncoder();
 
 const rawDataSchema = type({ text: "string" }).or({ bytes: "string" });
@@ -146,8 +145,7 @@ const preview = (data: RawData, match = STRING_START): string => {
     return around(text, before.length);
 };
 
-const normalizePath = (value: string): string =>
-    value.replace(LEADING_DOT_PREFIXES, EMPTY).replace(LEADING_SLASHES, EMPTY).replaceAll("\\", "/");
+const normalizePath = (value: string): string => platform.paths.normalizeSearchPath(value);
 
 const toSearchSubmatch = (submatch: RawSubmatch): SearchSubmatch => ({
     end: submatch.end,

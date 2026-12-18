@@ -1,4 +1,10 @@
-import { CMD_SHELL, SUCCESS_EXIT_CODE, TEST_CONFIG_DIRECTORY, createEvent, runPrepared } from "./sandbox-test-helpers";
+import {
+    DEFAULT_SANDBOX_SHELL,
+    SUCCESS_EXIT_CODE,
+    TEST_CONFIG_DIRECTORY,
+    createEvent,
+    runPrepared
+} from "./sandbox-test-helpers";
 import { MXC_CONFIG_ENV, MXC_LAUNCH_ENV } from "./mxc";
 import { describe, expect, test } from "vitest";
 import { createMxcRuntime } from "./sandbox";
@@ -7,9 +13,13 @@ import os from "node:os";
 import path from "node:path";
 import { type } from "arktype";
 
-const windowsOnly = process.platform === "win32" ? test : test.skip;
+const supportedPlatform = process.platform === "win32" || process.platform === "linux" ? test : test.skip;
+const isWindows = process.platform === "win32";
+
+const readFileCommand = (filePath: string): string => (isWindows ? `type "${filePath}"` : `cat "${filePath}"`);
 
 const mxcConfigSchema = type({
+    containment: "string",
     filesystem: {
         deniedPaths: "string[]",
         readonlyPaths: "string[]",
@@ -26,10 +36,10 @@ const mxcConfigSchema = type({
     process: {
         env: "string[]"
     },
-    processContainer: {
+    "processContainer?": {
         capabilities: "string[]"
     },
-    ui: {
+    "ui?": {
         clipboard: "string",
         disable: "boolean",
         injection: "boolean"
@@ -44,6 +54,7 @@ const readConfig = (configPath: string): MxcConfig =>
     mxcConfigSchema.assert(jsonSchema.assert(fs.readFileSync(configPath, "utf8")));
 
 const expectSandboxPolicy = (config: MxcConfig, workspace: string, runtimeDirectory: string): void => {
+    expect(config.containment).toBe(isWindows ? "processcontainer" : "bubblewrap");
     expect(config.filesystem.readwritePaths).toContain(path.resolve(workspace));
     expect(config.filesystem.readwritePaths).toContain(path.resolve(workspace, "readwrite-extra"));
     expect(config.filesystem.readonlyPaths).toContain(os.homedir());
@@ -51,13 +62,19 @@ const expectSandboxPolicy = (config: MxcConfig, workspace: string, runtimeDirect
     expect(config.filesystem.deniedPaths).toContain(runtimeDirectory);
     expect(config.network.egress.default).toBe("deny");
     expect(config.network.ingress.default).toBe("deny");
-    expect(config.processContainer.capabilities).toEqual([]);
-    expect(config.ui.clipboard).toBe("none");
-    expect(config.ui.injection).toBe(false);
+
+    if (isWindows) {
+        expect(config.processContainer?.capabilities).toEqual([]);
+        expect(config.ui?.clipboard).toBe("none");
+        expect(config.ui?.injection).toBe(false);
+    } else {
+        expect(config.processContainer).toBeUndefined();
+        expect(config.ui).toBeUndefined();
+    }
 };
 
 describe("MXC runtime configuration", () => {
-    windowsOnly("prepares sandbox policy and protects internal configuration", () => {
+    supportedPlatform("prepares sandbox policy and protects internal configuration", () => {
         const workspace = process.cwd();
         const runtime = createMxcRuntime(
             workspace,
@@ -80,8 +97,15 @@ describe("MXC runtime configuration", () => {
             const configPath = event.env[MXC_CONFIG_ENV] ?? "";
             const config = readConfig(configPath);
 
-            expect(event.shell).toBe(CMD_SHELL);
-            expect(event.command).toBe(`%${MXC_LAUNCH_ENV}%`);
+            expect(event.shell).toBe(DEFAULT_SANDBOX_SHELL);
+
+            if (isWindows) {
+                expect(event.command).toBe(`%${MXC_LAUNCH_ENV}%`);
+            } else {
+                expect(event.command).toContain("lxc-exec");
+                expect(event.command).toContain(configPath);
+            }
+
             expectSandboxPolicy(config, workspace, path.dirname(configPath));
             expect(config.process.env).toContain("TEST_SECRET=secret-value");
             expect(config.process.env.some((entry) => entry.toUpperCase().startsWith(`${MXC_CONFIG_ENV}=`))).toBe(
@@ -96,7 +120,7 @@ describe("MXC runtime configuration", () => {
         }
     });
 
-    windowsOnly("removes the runtime directory on dispose", () => {
+    supportedPlatform("removes the runtime directory on dispose", () => {
         const runtime = createMxcRuntime(
             process.cwd(),
             {
@@ -123,8 +147,10 @@ describe("MXC runtime configuration", () => {
             runtime.dispose();
         }
     });
+});
 
-    windowsOnly("allows outbound network only when configured", () => {
+describe("MXC network policy", () => {
+    supportedPlatform("allows outbound network only when configured", () => {
         const runtime = createMxcRuntime(
             process.cwd(),
             {
@@ -146,7 +172,15 @@ describe("MXC runtime configuration", () => {
 
             expect(config.network.egress.default).toBe("allow");
             expect(config.network.ingress.default).toBe("deny");
-            expect(config.processContainer.capabilities).toContain("internetClient");
+
+            if (isWindows) {
+                expect(config.processContainer?.capabilities).toContain("internetClient");
+            }
+
+            const result = runPrepared(runtime, createEvent(process.cwd(), "echo network-ok"));
+
+            expect(result.status).toBe(SUCCESS_EXIT_CODE);
+            expect(result.stdout).toContain("network-ok");
         } finally {
             runtime.dispose();
         }
@@ -154,11 +188,11 @@ describe("MXC runtime configuration", () => {
 });
 
 describe("MXC path policy", () => {
-    windowsOnly("keeps the workspace writable when it is also on PATH", () => {
+    supportedPlatform("keeps the workspace writable when it is also on PATH", () => {
         const originalPath = process.env["PATH"];
         const workspace = process.cwd();
 
-        process.env["PATH"] = `${workspace};${originalPath ?? ""}`;
+        process.env["PATH"] = `${workspace}${path.delimiter}${originalPath ?? ""}`;
 
         const runtime = createMxcRuntime(
             workspace,
@@ -194,8 +228,8 @@ describe("MXC path policy", () => {
 });
 
 describe("MXC file access enforcement", () => {
-    windowsOnly("allows workspace and temp writes while denying home writes", () => {
-        const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-auto-approve-test-"));
+    supportedPlatform("allows workspace and temp writes while denying home writes", () => {
+        const workspace = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "opencode-auto-approve-test-")));
         const runtime = createMxcRuntime(
             workspace,
             {
@@ -231,8 +265,8 @@ describe("MXC file access enforcement", () => {
         }
     });
 
-    windowsOnly("allows reading home files", () => {
-        const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-auto-approve-test-"));
+    supportedPlatform("allows reading home files", () => {
+        const workspace = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "opencode-auto-approve-test-")));
         const runtime = createMxcRuntime(
             workspace,
             {
@@ -250,7 +284,7 @@ describe("MXC file access enforcement", () => {
         fs.writeFileSync(homeFile, "home-read-ok", "utf8");
 
         try {
-            const result = runPrepared(runtime, createEvent(workspace, `type "${homeFile}"`));
+            const result = runPrepared(runtime, createEvent(workspace, readFileCommand(homeFile)));
 
             expect(result.status).toBe(SUCCESS_EXIT_CODE);
             expect(result.stdout).toContain("home-read-ok");

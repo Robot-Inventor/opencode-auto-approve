@@ -3,7 +3,7 @@ import path from "node:path";
 import { shellInvocation } from "./shell";
 import { spawnSync } from "node:child_process";
 
-const CMD_SHELL = "C:\\Windows\\System32\\cmd.exe";
+const DEFAULT_SANDBOX_SHELL = process.platform === "win32" ? "C:\\Windows\\System32\\cmd.exe" : "/bin/sh";
 const SUCCESS_EXIT_CODE = 0;
 const TEST_CONFIG_DIRECTORY = path.join(os.tmpdir(), "opencode-auto-approve-config");
 
@@ -25,7 +25,7 @@ interface SpawnResult {
     stdout: string;
 }
 
-const createEvent = (workspace: string, command = "echo hi", shell = CMD_SHELL): ShellTestEvent => ({
+const createEvent = (workspace: string, command = "echo hi", shell = DEFAULT_SANDBOX_SHELL): ShellTestEvent => ({
     command,
     cwd: workspace,
     env: { ...process.env },
@@ -52,4 +52,4 @@ const runPrepared = (runtime: TestRuntime, event: ShellTestEvent): SpawnResult =
     };
 };
 
-export { CMD_SHELL, SUCCESS_EXIT_CODE, TEST_CONFIG_DIRECTORY, createEvent, runPrepared };
+export { DEFAULT_SANDBOX_SHELL, SUCCESS_EXIT_CODE, TEST_CONFIG_DIRECTORY, createEvent, runPrepared };
