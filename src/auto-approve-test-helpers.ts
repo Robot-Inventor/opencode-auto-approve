@@ -60,8 +60,10 @@ const DEFAULT_USER_TEXT = "Delete the temporary file";
 const COMMAND = "del temp.txt";
 const DEFAULT_TARGET_MESSAGE_ID = "m_target";
 const DEFAULT_TARGET_TOOL_CALL_ID = "call_target";
-const DEFAULT_SHELL = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
-const WORKSPACE = "C:\\workspace";
+const DEFAULT_SHELL =
+    process.platform === "win32" ? "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" : "/bin/sh";
+
+const WORKSPACE = process.platform === "win32" ? "C:\\workspace" : "/workspace";
 
 const createReviewBody = (overrides: ReviewOverrides = {}): BodyFixture => {
     const body = createBody();

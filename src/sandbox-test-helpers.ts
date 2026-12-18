@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { shellInvocation } from "./shell";
@@ -33,6 +34,16 @@ const createEvent = (workspace: string, command = "echo hi", shell = DEFAULT_SAN
     timeout: 0
 });
 
+const createTempWorkspace = (...directories: readonly string[]): string => {
+    const workspace = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "opencode-auto-approve-test-")));
+
+    for (const directory of directories) {
+        fs.mkdirSync(path.join(workspace, directory));
+    }
+
+    return workspace;
+};
+
 const runPrepared = (runtime: TestRuntime, event: ShellTestEvent): SpawnResult => {
     runtime.prepare(event);
 
@@ -52,4 +63,11 @@ const runPrepared = (runtime: TestRuntime, event: ShellTestEvent): SpawnResult =
     };
 };
 
-export { DEFAULT_SANDBOX_SHELL, SUCCESS_EXIT_CODE, TEST_CONFIG_DIRECTORY, createEvent, runPrepared };
+export {
+    DEFAULT_SANDBOX_SHELL,
+    SUCCESS_EXIT_CODE,
+    TEST_CONFIG_DIRECTORY,
+    createEvent,
+    createTempWorkspace,
+    runPrepared
+};

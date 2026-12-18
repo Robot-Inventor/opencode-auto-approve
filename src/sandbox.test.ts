@@ -3,6 +3,7 @@ import {
     SUCCESS_EXIT_CODE,
     TEST_CONFIG_DIRECTORY,
     createEvent,
+    createTempWorkspace,
     runPrepared
 } from "./sandbox-test-helpers";
 import { MXC_CONFIG_ENV, MXC_LAUNCH_ENV } from "./mxc";
@@ -75,7 +76,7 @@ const expectSandboxPolicy = (config: MxcConfig, workspace: string, runtimeDirect
 
 describe("MXC runtime configuration", () => {
     supportedPlatform("prepares sandbox policy and protects internal configuration", () => {
-        const workspace = process.cwd();
+        const workspace = createTempWorkspace("readonly-extra", "readwrite-extra");
         const runtime = createMxcRuntime(
             workspace,
             {
@@ -117,6 +118,7 @@ describe("MXC runtime configuration", () => {
             );
         } finally {
             runtime.dispose();
+            fs.rmSync(workspace, { force: true, recursive: true });
         }
     });
 
