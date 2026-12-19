@@ -1,5 +1,11 @@
 # opencode-auto-approve
 
+## 0.8.1
+
+### Patch Changes
+
+- [#50](https://github.com/Robot-Inventor/opencode-auto-approve/pull/50) [`af51254`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/af51254418bcd0ba4b0ea238b04818ef817b314e) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - feat: require the inclusion of an action summary when providing a reason for executing commands outside the sandbox
+
 ## 0.8.0
 
 ### Minor Changes
