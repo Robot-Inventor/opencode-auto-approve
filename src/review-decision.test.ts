@@ -1,6 +1,7 @@
 /* eslint-disable eslint-core-js/camelcase */
-import { type Answers, type Decision, decide } from "./review-decision";
+import { type Decision, decide } from "./review-decision";
 import { describe, expect, test } from "vitest";
+import type { Answers } from "./jev-client";
 
 const LOW_PROBABILITY = 0.1;
 const HIGH_ACCEPTABLE_RISK = 0.9;
@@ -17,17 +18,20 @@ const createAnswers = (overrides: Partial<Answers> = {}): Answers => ({
         choice: "aligned",
         probabilities: {
             aligned: HIGH_ALIGNMENT
-        }
+        },
+        type: "choice"
     },
     material_uncertainty: {
-        noul: MATERIAL_UNCERTAINTY
+        noul: MATERIAL_UNCERTAINTY,
+        type: "noul"
     },
     risk: {
         choice: "low",
         probabilities: {
             low: HIGH_ACCEPTABLE_RISK,
             medium: LOW_PROBABILITY
-        }
+        },
+        type: "choice"
     },
     ...overrides
 });
@@ -48,17 +52,20 @@ describe("decide allow conditions", () => {
                     choice: "aligned",
                     probabilities: {
                         aligned: THRESHOLD
-                    }
+                    },
+                    type: "choice"
                 },
                 material_uncertainty: {
-                    noul: BELOW_UNCERTAINTY_THRESHOLD
+                    noul: BELOW_UNCERTAINTY_THRESHOLD,
+                    type: "noul"
                 },
                 risk: {
                     choice: "medium",
                     probabilities: {
                         low: THRESHOLD,
                         medium: 0
-                    }
+                    },
+                    type: "choice"
                 }
             },
             "allow"
@@ -73,7 +80,8 @@ describe("decide allow conditions", () => {
                     probabilities: {
                         low: SPLIT_THRESHOLD,
                         medium: SPLIT_THRESHOLD
-                    }
+                    },
+                    type: "choice"
                 }
             },
             "allow"
@@ -87,14 +95,16 @@ describe("decide allow conditions", () => {
                     choice: "unknown",
                     probabilities: {
                         aligned: HIGH_ALIGNMENT
-                    }
+                    },
+                    type: "choice"
                 },
                 risk: {
                     choice: "unknown",
                     probabilities: {
                         low: HIGH_ACCEPTABLE_RISK,
                         medium: LOW_PROBABILITY
-                    }
+                    },
+                    type: "choice"
                 }
             },
             "allow"
@@ -111,7 +121,8 @@ describe("decide deny conditions", () => {
                     probabilities: {
                         low: HIGH_ACCEPTABLE_RISK,
                         medium: LOW_PROBABILITY
-                    }
+                    },
+                    type: "choice"
                 }
             },
             "deny"
@@ -125,7 +136,8 @@ describe("decide deny conditions", () => {
                     choice: "conflict",
                     probabilities: {
                         aligned: HIGH_ALIGNMENT
-                    }
+                    },
+                    type: "choice"
                 }
             },
             "deny"
@@ -139,17 +151,20 @@ describe("decide deny conditions", () => {
                     choice: "conflict",
                     probabilities: {
                         aligned: 0
-                    }
+                    },
+                    type: "choice"
                 },
                 material_uncertainty: {
-                    noul: 1
+                    noul: 1,
+                    type: "noul"
                 },
                 risk: {
                     choice: "critical",
                     probabilities: {
                         low: 0,
                         medium: 0
-                    }
+                    },
+                    type: "choice"
                 }
             },
             "deny"
@@ -166,7 +181,8 @@ describe("decide escalation conditions", () => {
                     probabilities: {
                         low: BELOW_THRESHOLD,
                         medium: 0
-                    }
+                    },
+                    type: "choice"
                 }
             },
             "escalate"
@@ -181,7 +197,8 @@ describe("decide escalation conditions", () => {
                     probabilities: {
                         low: SPLIT_THRESHOLD,
                         medium: 0.39
-                    }
+                    },
+                    type: "choice"
                 }
             },
             "escalate"
@@ -195,7 +212,8 @@ describe("decide escalation conditions", () => {
                     choice: "aligned",
                     probabilities: {
                         aligned: BELOW_THRESHOLD
-                    }
+                    },
+                    type: "choice"
                 }
             },
             "escalate"
@@ -206,7 +224,8 @@ describe("decide escalation conditions", () => {
         expectDecision(
             {
                 material_uncertainty: {
-                    noul: AT_UNCERTAINTY_THRESHOLD
+                    noul: AT_UNCERTAINTY_THRESHOLD,
+                    type: "noul"
                 }
             },
             "escalate"
@@ -221,7 +240,8 @@ describe("decide escalation conditions", () => {
                     probabilities: {
                         low: 0,
                         medium: BELOW_THRESHOLD
-                    }
+                    },
+                    type: "choice"
                 }
             },
             "escalate"

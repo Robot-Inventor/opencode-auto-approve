@@ -9,29 +9,16 @@ const MAX_TIMEOUT_MS = MAX_TIMEOUT_MINUTES * SECONDS_PER_MINUTE * MILLISECONDS_P
 const NO_TIMEOUT_MS = 0;
 
 const inputSchema = type({
-    "background?": "boolean",
+    background: type("boolean").default(false),
     command: "string",
-    "timeout?": "number.integer >= 0",
-    "workdir?": "string"
+    reason: type("string.trim").to("string > 0"),
+    timeout: type("number.integer >= 0 | null").default(null),
+    workdir: type("string | null").default(null)
 });
 
-interface UnsandboxedInput {
-    background: boolean;
-    command: string;
-    timeout: number | null;
-    workdir: string | null;
-}
+type UnsandboxedInput = typeof inputSchema.infer;
 
-const parseInput = (input: unknown): UnsandboxedInput => {
-    const parsed = inputSchema.assert(input);
-
-    return {
-        background: parsed.background ?? false,
-        command: parsed.command,
-        timeout: parsed.timeout ?? null,
-        workdir: parsed.workdir ?? null
-    };
-};
+const parseInput = (input: unknown): UnsandboxedInput => inputSchema.assert(input);
 
 const resolveTimeout = (timeout: number | null, background: boolean): number => {
     if (timeout === null || timeout === NO_TIMEOUT_MS) {

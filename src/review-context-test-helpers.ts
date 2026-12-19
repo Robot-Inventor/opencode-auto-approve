@@ -2,6 +2,7 @@ import type { BuildReviewEvidenceInput, SessionContextMessage, SessionToolPart }
 
 const WORKSPACE = "C:\\workspace";
 const COMMAND = "del temp.txt";
+const TARGET_REASON = "Remove the temporary file.";
 const TARGET_MESSAGE_ID = "m_target";
 const TARGET_TOOL_CALL_ID = "call_target";
 
@@ -30,7 +31,8 @@ const createTargetTool = (): SessionToolPart => ({
     name: "shell_unsandboxed",
     state: {
         input: {
-            command: COMMAND
+            command: COMMAND,
+            reason: TARGET_REASON
         },
         status: "running"
     },
@@ -76,6 +78,7 @@ const createRunningTool = (id: string, command: string): SessionToolPart => ({
 export {
     COMMAND,
     TARGET_MESSAGE_ID,
+    TARGET_REASON,
     createCompletedTool,
     createInput,
     createRunningTool,

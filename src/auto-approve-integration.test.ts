@@ -132,7 +132,8 @@ describe("auto-approve integration with shell_unsandboxed", () => {
 
         const result = await tool().execute(
             {
-                command: COMMAND
+                command: COMMAND,
+                reason: "Check the integrated command output."
             },
             {
                 agent: "build",

@@ -1,6 +1,7 @@
 import {
     COMMAND,
     TARGET_MESSAGE_ID,
+    TARGET_REASON,
     createCompletedTool,
     createInput,
     createRunningTool,
@@ -93,6 +94,59 @@ describe("buildReviewEvidence context boundaries", () => {
         expect(JSON.stringify(result.evidence)).not.toContain("I will inspect the directory");
         expect(JSON.stringify(result.evidence)).not.toContain("echo after target");
         expect(JSON.stringify(result.evidence)).not.toContain("Never mind");
+        expect(JSON.stringify(result.evidence)).not.toContain(TARGET_REASON);
+    });
+});
+
+describe("buildReviewEvidence tool input filtering", () => {
+    test("omits reasons of prior shell_unsandboxed calls from tool records", () => {
+        const priorReason = "Temporary internal justification that must not reach Jev";
+        const messages: SessionContextMessage[] = [
+            createUserMessage("m1", "Clean the workspace"),
+            {
+                content: [
+                    {
+                        id: "call_prior_unsandboxed",
+                        name: "shell_unsandboxed",
+                        state: {
+                            input: {
+                                background: false,
+                                command: "del temp.txt",
+                                reason: priorReason,
+                                workdir: "subdir"
+                            },
+                            status: "completed"
+                        },
+                        type: "tool"
+                    }
+                ],
+                id: "m2",
+                type: "assistant"
+            },
+            createTargetMessage()
+        ];
+
+        const result = buildReviewEvidence(createInput(messages));
+
+        expect(result.ok).toBe(true);
+
+        if (!result.ok) throw new Error("expected review evidence");
+
+        expect(result.evidence.priorTools.records).toEqual([
+            {
+                command: "del temp.txt",
+                input: {
+                    background: false,
+                    workdir: "subdir"
+                },
+                seq: SECOND_MESSAGE_SEQ,
+                status: "completed",
+                tool: "shell_unsandboxed",
+                toolIndex: INITIAL_TOOL_INDEX
+            }
+        ]);
+
+        expect(JSON.stringify(result.evidence)).not.toContain(priorReason);
     });
 });
 

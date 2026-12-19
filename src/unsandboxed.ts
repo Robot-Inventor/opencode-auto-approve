@@ -21,7 +21,7 @@ import { requestPermission } from "./unsandboxed-permission";
 import { shellInvocation } from "./shell";
 
 const TOOL_DESCRIPTION =
-    "Execute a shell command directly on the host outside the sandbox. First try running the command with the sandboxed `shell` tool; use this tool only when the command cannot run inside the sandbox. The user must approve the request. Commands still running after their timeout move to the background. Background commands return immediately, and you will be notified when they complete.";
+    "Execute a shell command directly on the host outside the sandbox. First try running the command with the sandboxed `shell` tool; use this tool only when the command cannot run inside the sandbox. The user must approve the request. You must provide a brief `reason` explaining why the command is needed in plain language; it is shown to the user when approval is required. Commands still running after their timeout move to the background. Background commands return immediately, and you will be notified when they complete.";
 
 const TOOL_OPTIONS = {
     codemode: false
@@ -39,6 +39,11 @@ const TOOL_INPUT_SCHEMA = {
             description: "Shell command string to execute outside the sandbox",
             type: "string"
         },
+        reason: {
+            description:
+                'A brief explanation for the user of why this command is needed and what it will accomplish. Write in the same language as the user\'s latest message, in plain language addressed to the user (for example: "May I remove the temporary files created during earlier testing?"). Do not repeat or quote the command, flags, or script contents.',
+            type: "string"
+        },
         timeout: {
             description: `Optional timeout in milliseconds. Foreground commands default to ${String(DEFAULT_TIMEOUT_MS)} and move to the background when it expires. Background commands have no timeout when omitted or 0 and are stopped when it expires. Capped at ${String(MAX_TIMEOUT_MS)}.`,
             minimum: NO_TIMEOUT_MS,
@@ -49,7 +54,7 @@ const TOOL_INPUT_SCHEMA = {
             type: "string"
         }
     },
-    required: ["command"],
+    required: ["command", "reason"],
     type: "object"
 } as const;
 
@@ -226,6 +231,7 @@ const registerUnsandboxedShell = async (
                         context,
                         ctx,
                         cwd,
+                        reason: parsed.reason,
                         shell,
                         workspace
                     });

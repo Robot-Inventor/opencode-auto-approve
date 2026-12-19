@@ -63,6 +63,7 @@ interface Harness {
 }
 
 const DEFAULT_USER_TEXT = "Delete the temporary file";
+const DEFAULT_REASON = "Remove the temporary file.";
 const COMMAND = "del temp.txt";
 const DEFAULT_TARGET_MESSAGE_ID = "m_target";
 const DEFAULT_TARGET_TOOL_CALL_ID = "call_target";
@@ -106,7 +107,8 @@ const createUnsandboxedTool = (command: string, id: string): SessionToolPart => 
     name: "shell_unsandboxed",
     state: {
         input: {
-            command
+            command,
+            reason: DEFAULT_REASON
         },
         status: "running"
     },
@@ -162,6 +164,7 @@ const createEvent = (overrides: Partial<TestPermissionEvent> = {}): TestPermissi
     effect: "ask",
     metadata: {
         command: COMMAND,
+        reason: DEFAULT_REASON,
         shell: DEFAULT_SHELL,
         workdir: WORKSPACE,
         workspace: WORKSPACE
@@ -238,6 +241,7 @@ const createHarness = (options: HarnessOptions = {}): Harness => {
 };
 
 export {
+    DEFAULT_REASON,
     DEFAULT_SHELL,
     WORKSPACE,
     createConcurrentMessages,
