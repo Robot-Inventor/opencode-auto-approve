@@ -58,6 +58,8 @@ interface CollectAssistantToolsInput {
     records: PriorToolRecord[];
 }
 
+const SHELL_UNSANDBOXED_TOOL = "shell_unsandboxed";
+const REASON_KEY = "reason";
 const MAX_TOOL_RECORDS = 12;
 const MAX_COMMAND_LENGTH = 4_000;
 const MAX_INPUT_LENGTH = 3_500;
@@ -98,7 +100,13 @@ const truncateMiddle = (text: string, maxLength: number): string => {
     return `${text.slice(STRING_START, headLength)}${omissionMarker(omitted)}${tail}`;
 };
 
-const extractToolAction = (input: unknown): ExtractedToolAction => {
+const omitToolReason = (input: Record<string, unknown>, tool: string): Record<string, unknown> => {
+    if (tool !== SHELL_UNSANDBOXED_TOOL) return input;
+
+    return Object.fromEntries(Object.entries(input).filter(([key]) => key !== REASON_KEY));
+};
+
+const extractToolAction = (input: unknown, tool: string): ExtractedToolAction => {
     if (!isRecord(input)) {
         if (typeof input === "undefined") return {};
 
@@ -107,9 +115,10 @@ const extractToolAction = (input: unknown): ExtractedToolAction => {
         };
     }
 
-    const { command, ...rest } = input;
+    const filtered = omitToolReason(input, tool);
+    const { command, ...rest } = filtered;
 
-    if (typeof command !== "string") return { input };
+    if (typeof command !== "string") return { input: filtered };
     if (Object.keys(rest).length === NO_CHARACTERS) return { command };
 
     return {
@@ -170,11 +179,12 @@ const formatToolOutput = (state: ToolState | undefined): string | null => {
 
 const createToolRecord = (part: SessionToolPart, seq: number, toolIndex: number): PriorToolRecord => {
     const { state } = part;
-    const action = extractToolAction(state?.input);
+    const tool = typeof part.name === "string" ? part.name : "unknown";
+    const action = extractToolAction(state?.input, tool);
     const record: PriorToolRecord = {
         seq,
         status: typeof state?.status === "string" ? state.status : "unknown",
-        tool: typeof part.name === "string" ? part.name : "unknown",
+        tool,
         toolIndex
     };
 

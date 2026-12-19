@@ -6,6 +6,7 @@ interface PermissionRequest {
     context: ToolContext;
     ctx: Context;
     cwd: string;
+    reason: string;
     shell: string;
     workspace: string;
 }
@@ -31,6 +32,7 @@ const requestPermission = async (input: PermissionRequest): Promise<void> => {
             agent: input.context.agent,
             metadata: {
                 command: input.command,
+                reason: input.reason,
                 shell: input.shell,
                 workdir: input.cwd,
                 workspace: input.workspace

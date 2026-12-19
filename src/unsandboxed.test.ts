@@ -17,6 +17,7 @@ const PREVIEW_LIMIT_KIBIBYTES = 50;
 const PREVIEW_LIMIT_BYTES = PREVIEW_LIMIT_KIBIBYTES * BYTES_PER_KIBIBYTE;
 const TEST_DATA_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-auto-approve-test-"));
 const USER_REJECTION_MESSAGE = "The user rejected execution of this command.";
+const REASON = "Check the command output.";
 const TEST_SESSION_ID = "ses_test";
 const TEST_CALL_ID = "call_test";
 const SUCCESS_EXIT_CODE = 0;
@@ -49,8 +50,8 @@ describe("shell_unsandboxed", () => {
         const { permissions, setup, toolContext } = createHarness();
         const { registration, tool } = await setup();
 
-        const result = await tool.execute({ command: "echo unsandboxed-ok" }, toolContext);
-        const quoted = await tool.execute({ command: 'echo "hello world"' }, toolContext);
+        const result = await tool.execute({ command: "echo unsandboxed-ok", reason: `  ${REASON}  ` }, toolContext);
+        const quoted = await tool.execute({ command: 'echo "hello world"', reason: REASON }, toolContext);
         const [permissionInput] = permissions;
 
         if (typeof permissionInput === "undefined") throw new Error("permission was not requested");
@@ -59,6 +60,7 @@ describe("shell_unsandboxed", () => {
         expect(permissionInput.resources).toEqual(["echo unsandboxed-ok"]);
         expect(permissionInput.metadata).toEqual({
             command: "echo unsandboxed-ok",
+            reason: REASON,
             shell: DEFAULT_HOST_SHELL,
             workdir: process.cwd(),
             workspace: process.cwd()
@@ -72,13 +74,24 @@ describe("shell_unsandboxed", () => {
         await registration.dispose();
     });
 
+    supportedPlatform("rejects requests without a non-empty reason", async () => {
+        const { permissions, setup, toolContext } = createHarness();
+        const { registration, tool } = await setup();
+
+        await expect(tool.execute({ command: "echo missing-reason" }, toolContext)).rejects.toThrow();
+        await expect(tool.execute({ command: "echo blank-reason", reason: "   " }, toolContext)).rejects.toThrow();
+        expect(permissions).toEqual([]);
+
+        await registration.dispose();
+    });
+
     supportedPlatform(
         "cancels a running foreground command when aborted",
         async () => {
             const controller = new AbortController();
             const { setup, toolContext } = createHarness({ signal: controller.signal });
             const { registration, tool } = await setup();
-            const execution = tool.execute({ command: cancelCommand }, toolContext);
+            const execution = tool.execute({ command: cancelCommand, reason: REASON }, toolContext);
             const startedAt = Date.now();
 
             setTimeout(() => {
@@ -105,7 +118,7 @@ describe("shell_unsandboxed", () => {
             const { setup, toolContext } = createHarness();
             const { registration, tool } = await setup();
             const command = `"${process.execPath}" -e "process.stdout.write('a'.repeat(60000))"`;
-            const result = await tool.execute({ command }, toolContext);
+            const result = await tool.execute({ command, reason: REASON }, toolContext);
             const match = /full output saved to (?<path>.+)\]/u.exec(result.content ?? "");
             const outputPath = match?.groups?.["path"];
 
@@ -137,7 +150,7 @@ describe("shell_unsandboxed review log metadata", () => {
 
         reviewLog.record(TEST_SESSION_ID, TEST_CALL_ID, record);
 
-        const result = await tool.execute({ command: "echo reviewed" }, toolContext);
+        const result = await tool.execute({ command: "echo reviewed", reason: REASON }, toolContext);
 
         expect(result.metadata?.["autoApprove"]).toEqual(record);
         expect(result.metadata?.["exitCode"]).toBe(SUCCESS_EXIT_CODE);
@@ -160,7 +173,7 @@ describe("shell_unsandboxed review log metadata", () => {
 
         reviewLog.record(TEST_SESSION_ID, TEST_CALL_ID, record);
 
-        const result = await tool.execute({ command: "echo reviewed" }, toolContext);
+        const result = await tool.execute({ command: "echo reviewed", reason: REASON }, toolContext);
 
         expect(result.metadata?.["autoApprove"]).toEqual(record);
 
@@ -185,7 +198,7 @@ describe("shell_unsandboxed review log error metadata", () => {
 
         reviewLog.record(TEST_SESSION_ID, TEST_CALL_ID, record);
 
-        const error = await captureRejection(tool.execute({ command: "echo reviewed" }, toolContext));
+        const error = await captureRejection(tool.execute({ command: "echo reviewed", reason: REASON }, toolContext));
 
         expect(error).toBeInstanceOf(ToolError);
         if (!(error instanceof ToolError)) throw new Error("rejection was not a tool error");
@@ -212,7 +225,7 @@ describe("shell_unsandboxed review log error metadata", () => {
 
         reviewLog.record(TEST_SESSION_ID, TEST_CALL_ID, record);
 
-        const error = await captureRejection(tool.execute({ command: "echo reviewed" }, toolContext));
+        const error = await captureRejection(tool.execute({ command: "echo reviewed", reason: REASON }, toolContext));
 
         expect(error).toBeInstanceOf(ToolError);
         if (!(error instanceof ToolError)) throw new Error("rejection was not a tool error");
@@ -233,7 +246,9 @@ describe("shell_unsandboxed permission rejections", () => {
         const { setup, toolContext } = createHarness({ permissionError: rejection });
         const { registration, tool } = await setup();
 
-        const error = await captureRejection(tool.execute({ command: "echo should-not-run" }, toolContext));
+        const error = await captureRejection(
+            tool.execute({ command: "echo should-not-run", reason: REASON }, toolContext)
+        );
 
         expect(error).toBeInstanceOf(ToolError);
         if (!(error instanceof ToolError)) throw new Error("rejection was not a tool error");
@@ -249,7 +264,9 @@ describe("shell_unsandboxed permission rejections", () => {
         const { setup, toolContext } = createHarness({ permissionError: rejection });
         const { registration, tool } = await setup();
 
-        const error = await captureRejection(tool.execute({ command: "echo should-not-run" }, toolContext));
+        const error = await captureRejection(
+            tool.execute({ command: "echo should-not-run", reason: REASON }, toolContext)
+        );
 
         expect(error).toBeInstanceOf(ToolError);
         if (!(error instanceof ToolError)) throw new Error("rejection was not a tool error");
@@ -265,7 +282,9 @@ describe("shell_unsandboxed permission rejections", () => {
         const { setup, toolContext } = createHarness({ permissionError: rejection });
         const { registration, tool } = await setup();
 
-        const error = await captureRejection(tool.execute({ command: "echo should-not-run" }, toolContext));
+        const error = await captureRejection(
+            tool.execute({ command: "echo should-not-run", reason: REASON }, toolContext)
+        );
 
         expect(error).toBe(rejection);
 

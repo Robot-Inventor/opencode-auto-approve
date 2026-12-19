@@ -8,36 +8,25 @@ const DEFAULT_PATH = ".";
 const DROPPED_GLOB_PATHS = new Set(["undefined", "null"]);
 
 const grepInputSchema = type({
-    "caseSensitive?": "boolean",
-    "include?": "string",
-    "limit?": "number.integer >= 1",
-    "literal?": "boolean",
-    "path?": "string",
+    caseSensitive: type("boolean").default(true),
+    include: type("string | null").default(null),
+    limit: type("number.integer >= 1").default(DEFAULT_SEARCH_LIMIT),
+    literal: type("boolean").default(false),
+    path: type("string | null").default(null),
     pattern: "string"
 });
 
 const globInputSchema = type({
-    "hidden?": "boolean",
-    "limit?": "number.integer >= 1",
-    "path?": "string",
+    hidden: type("boolean").default(false),
+    limit: type("number.integer >= 1").default(DEFAULT_SEARCH_LIMIT),
+    path: type("string | null")
+        .pipe((value) => (value === null || DROPPED_GLOB_PATHS.has(value) ? null : value))
+        .default(null),
     pattern: "string"
 });
 
-interface GrepInput {
-    caseSensitive: boolean;
-    include: string | null;
-    limit: number;
-    literal: boolean;
-    path: string | null;
-    pattern: string;
-}
-
-interface GlobInput {
-    hidden: boolean;
-    limit: number;
-    path: string | null;
-    pattern: string;
-}
+type GrepInput = typeof grepInputSchema.infer;
+type GlobInput = typeof globInputSchema.infer;
 
 const assertNoNul = (value: string | null, label: string): void => {
     const hasNul = value?.includes("\0") ?? false;
@@ -50,41 +39,24 @@ const assertNoNul = (value: string | null, label: string): void => {
 const parseGrepInput = (rawInput: unknown): GrepInput => {
     const parsed = grepInputSchema.assert(rawInput);
     const { pattern } = parsed;
-    const include = typeof parsed.include === "undefined" ? null : parsed.include;
-    const inputPath = typeof parsed.path === "undefined" ? null : parsed.path;
 
     assertNoNul(pattern, "pattern");
-    assertNoNul(include, "include");
-    assertNoNul(inputPath, "path");
+    assertNoNul(parsed.include, "include");
+    assertNoNul(parsed.path, "path");
 
     if (pattern === EMPTY) throw new Error("Pattern must not be empty");
 
-    return {
-        caseSensitive: parsed.caseSensitive ?? true,
-        include,
-        limit: parsed.limit ?? DEFAULT_SEARCH_LIMIT,
-        literal: parsed.literal ?? false,
-        path: inputPath,
-        pattern
-    };
+    return parsed;
 };
 
 const parseGlobInput = (rawInput: unknown): GlobInput => {
     const parsed = globInputSchema.assert(rawInput);
     const { pattern } = parsed;
-    const rawPath = parsed.path;
-    const dropped = typeof rawPath === "string" && DROPPED_GLOB_PATHS.has(rawPath);
-    const inputPath = typeof rawPath === "undefined" || dropped ? null : rawPath;
 
     assertNoNul(pattern, "pattern");
-    assertNoNul(inputPath, "path");
+    assertNoNul(parsed.path, "path");
 
-    return {
-        hidden: parsed.hidden ?? false,
-        limit: parsed.limit ?? DEFAULT_SEARCH_LIMIT,
-        path: inputPath,
-        pattern
-    };
+    return parsed;
 };
 
 const resolveSearchPath = (input: GrepInput | GlobInput, workspace: string): string =>

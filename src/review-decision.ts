@@ -1,27 +1,6 @@
+import type { Answers } from "./jev-client";
+
 type Decision = "allow" | "deny" | "escalate";
-
-type Risk = "low" | "medium" | "high" | "critical" | "unknown";
-
-type Authorization = "aligned" | "conflict" | "unknown";
-
-interface Answers {
-    risk: {
-        choice: Risk;
-        probabilities: {
-            low: number;
-            medium: number;
-        };
-    };
-    authorization: {
-        choice: Authorization;
-        probabilities: {
-            aligned: number;
-        };
-    };
-    material_uncertainty: {
-        noul: number;
-    };
-}
 
 const ACCEPTABLE_RISK_THRESHOLD = 0.8;
 const ALIGNMENT_THRESHOLD = 0.8;
@@ -43,4 +22,4 @@ const decide = (answers: Answers): Decision => {
     return "escalate";
 };
 
-export { decide, type Answers, type Decision };
+export { decide, type Decision };

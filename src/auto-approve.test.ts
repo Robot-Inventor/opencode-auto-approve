@@ -1,4 +1,11 @@
-import { DEFAULT_SHELL, WORKSPACE, createEvent, createHarness, createReviewBody } from "./auto-approve-test-helpers";
+import {
+    DEFAULT_REASON,
+    DEFAULT_SHELL,
+    WORKSPACE,
+    createEvent,
+    createHarness,
+    createReviewBody
+} from "./auto-approve-test-helpers";
 import { REVIEW_QUESTIONS, TRUSTED_POLICY } from "./jev-policy";
 import { TEST_KEY, createJsonResponse, isRecord, parseRequestBody } from "./fetch-test-helpers";
 import { describe, expect, test } from "vitest";
@@ -99,6 +106,8 @@ describe("registerAutoApprove review context", () => {
             shell: DEFAULT_SHELL,
             workspace: WORKSPACE
         });
+
+        expect(JSON.stringify(body)).not.toContain(DEFAULT_REASON);
     });
 });
 

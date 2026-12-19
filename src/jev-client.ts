@@ -1,6 +1,5 @@
 /* eslint-disable eslint-core-js/camelcase */
 import { JEV_ENDPOINT, JEV_MODEL, JEV_TIMEOUT_MS, REVIEW_QUESTIONS, type ReviewState } from "./jev-policy";
-import type { Answers } from "./review-decision";
 import type { ReviewFailure } from "./review-log";
 import { type } from "arktype";
 
@@ -11,17 +10,6 @@ interface JevClientOptions {
     fetchImpl?: JevFetch;
     timeoutMs?: number;
 }
-
-type JevReviewResult =
-    | {
-          ok: true;
-          answers: Answers;
-          response: unknown;
-      }
-    | {
-          ok: false;
-          failure: ReviewFailure;
-      };
 
 const RATIO = "number >= 0 & number <= 1";
 const MAX_FAILURE_BODY_LENGTH = 4_096;
@@ -57,6 +45,19 @@ const jevResponseSchema = type({
     }),
     model: "string"
 });
+
+type Answers = (typeof jevResponseSchema.infer)["answers"];
+
+type JevReviewResult =
+    | {
+          ok: true;
+          answers: Answers;
+          response: unknown;
+      }
+    | {
+          ok: false;
+          failure: ReviewFailure;
+      };
 
 const truncateFailureBody = (body: string): string => body.slice(BODY_START, MAX_FAILURE_BODY_LENGTH);
 
@@ -157,4 +158,4 @@ const requestJevReview = async (state: ReviewState, options: JevClientOptions): 
     }
 };
 
-export { requestJevReview, type JevFetch, type JevReviewResult };
+export { requestJevReview, type Answers, type JevFetch, type JevReviewResult };

@@ -15,6 +15,7 @@ const TEST_TIMEOUT_MS = 15_000;
 const SHORT_TIMEOUT_MS = 100;
 const DISPOSE_WAIT_MS = 1500;
 const SIGNAL_CHECK = 0;
+const REASON = "Run the background test command.";
 const TEST_DATA_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-auto-approve-test-"));
 
 process.env["XDG_DATA_HOME"] = TEST_DATA_ROOT;
@@ -42,7 +43,7 @@ describe("shell_unsandboxed background commands", () => {
             const marker = path.join(os.tmpdir(), `opencode-auto-approve-background-${randomUUID()}.txt`);
             const command = `ping -n 2 127.0.0.1 >nul & echo background-ok & echo done>"${marker}"`;
 
-            const result = await tool.execute({ background: true, command }, toolContext);
+            const result = await tool.execute({ background: true, command, reason: REASON }, toolContext);
             const { outputPath, shellID } = expectBackgroundStart(result);
 
             expect(fs.existsSync(marker)).toBe(false);
@@ -73,7 +74,7 @@ describe("shell_unsandboxed background commands", () => {
             const { registration, tool } = await setup();
             const command = "ping -n 2 127.0.0.1 >nul & echo timeout-background-ok";
 
-            const result = await tool.execute({ command, timeout: SHORT_TIMEOUT_MS }, toolContext);
+            const result = await tool.execute({ command, reason: REASON, timeout: SHORT_TIMEOUT_MS }, toolContext);
             const { outputPath } = expectBackgroundStart(result);
 
             expect(result.content).toContain("did not finish within its timeout");
@@ -96,7 +97,16 @@ describe("shell_unsandboxed background commands", () => {
             const { registration, tool } = await setup();
             const command = "ping -n 5 127.0.0.1 >nul & echo should-not-print";
 
-            const result = await tool.execute({ background: true, command, timeout: SHORT_TIMEOUT_MS }, toolContext);
+            const result = await tool.execute(
+                {
+                    background: true,
+                    command,
+                    reason: REASON,
+                    timeout: SHORT_TIMEOUT_MS
+                },
+                toolContext
+            );
+
             const { outputPath } = expectBackgroundStart(result);
             const notification = await waitForNotification();
 
@@ -117,7 +127,15 @@ describe("shell_unsandboxed background lifecycle", () => {
         async () => {
             const { setup, toolContext } = createHarness();
             const { registration, tool } = await setup();
-            const result = await tool.execute({ background: true, command: "ping -n 5 127.0.0.1 >nul" }, toolContext);
+            const result = await tool.execute(
+                {
+                    background: true,
+                    command: "ping -n 5 127.0.0.1 >nul",
+                    reason: REASON
+                },
+                toolContext
+            );
+
             const { outputPath, pid } = expectBackgroundStart(result);
 
             await registration.dispose();
@@ -139,7 +157,15 @@ describe("shell_unsandboxed background lifecycle", () => {
             const missingShell = path.join(os.tmpdir(), `opencode-auto-approve-missing-${randomUUID()}.exe`);
             const { setup, toolContext, waitForNotification } = createHarness({ shell: missingShell });
             const { registration, tool } = await setup();
-            const result = await tool.execute({ background: true, command: "echo nope" }, toolContext);
+            const result = await tool.execute(
+                {
+                    background: true,
+                    command: "echo nope",
+                    reason: REASON
+                },
+                toolContext
+            );
+
             const metadata = result.metadata ?? {};
             const outputPath = String(metadata["fullOutputPath"]);
 
@@ -164,9 +190,16 @@ describe("shell_unsandboxed automations", () => {
             const { setup, toolContext } = createHarness({ automation: "auto_test" });
             const { registration, tool } = await setup();
 
-            await expect(tool.execute({ background: true, command: "echo nope" }, toolContext)).rejects.toThrow(
-                "Background execution is not available in automations."
-            );
+            await expect(
+                tool.execute(
+                    {
+                        background: true,
+                        command: "echo nope",
+                        reason: REASON
+                    },
+                    toolContext
+                )
+            ).rejects.toThrow("Background execution is not available in automations.");
 
             await registration.dispose();
         },
@@ -179,7 +212,11 @@ describe("shell_unsandboxed automations", () => {
             const { setup, toolContext } = createHarness({ automation: "auto_test" });
             const { registration, tool } = await setup();
             const result = await tool.execute(
-                { command: "ping -n 5 127.0.0.1 >nul", timeout: SHORT_TIMEOUT_MS },
+                {
+                    command: "ping -n 5 127.0.0.1 >nul",
+                    reason: REASON,
+                    timeout: SHORT_TIMEOUT_MS
+                },
                 toolContext
             );
 
