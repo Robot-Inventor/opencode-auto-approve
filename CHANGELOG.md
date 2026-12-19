@@ -1,5 +1,11 @@
 # opencode-auto-approve
 
+## 0.8.0
+
+### Minor Changes
+
+- [#47](https://github.com/Robot-Inventor/opencode-auto-approve/pull/47) [`fee9c07`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/fee9c0782f83f808705e597c16533a24289b2070) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - feat: require `reason` on shell_unsandboxed
+
 ## 0.7.0
 
 ### Minor Changes
