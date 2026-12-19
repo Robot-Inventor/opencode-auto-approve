@@ -21,7 +21,7 @@ import { requestPermission } from "./unsandboxed-permission";
 import { shellInvocation } from "./shell";
 
 const TOOL_DESCRIPTION =
-    "Execute a shell command directly on the host outside the sandbox. First try running the command with the sandboxed `shell` tool; use this tool only when the command cannot run inside the sandbox. The user must approve the request. You must provide a brief `reason` explaining why the command is needed in plain language; it is shown to the user when approval is required. Commands still running after their timeout move to the background. Background commands return immediately, and you will be notified when they complete.";
+    "Execute a shell command directly on the host outside the sandbox. First try running the command with the sandboxed `shell` tool; use this tool only when the command cannot run inside the sandbox. The user must approve the request. You must provide a `reason` that explains both why the command is needed and what the command does in plain language; it is shown to the user when approval is required. Commands still running after their timeout move to the background. Background commands return immediately, and you will be notified when they complete.";
 
 const TOOL_OPTIONS = {
     codemode: false
@@ -41,7 +41,7 @@ const TOOL_INPUT_SCHEMA = {
         },
         reason: {
             description:
-                'A brief explanation for the user of why this command is needed and what it will accomplish. Write in the same language as the user\'s latest message, in plain language addressed to the user (for example: "May I remove the temporary files created during earlier testing?"). Do not repeat or quote the command, flags, or script contents.',
+                "A plain-language explanation, addressed to the user, of both why this command is needed and what the command actually does so the user can decide whether to approve it. Describe the command's concrete actions and their targets or effects without jargon, not just the goal or outcome. Write in the same language as the user's latest message. Example: \"May I remove the temporary files created during earlier testing?\"",
             type: "string"
         },
         timeout: {
