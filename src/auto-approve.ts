@@ -232,6 +232,11 @@ const registerAutoApprove = async (
                     failure: review.failure,
                     ok: false
                 });
+
+                if (onEscalate === "deny") {
+                    event.effect = "deny";
+                    event.message = ESCALATION_DENIAL_MESSAGE;
+                }
             })
             .catch(() => Promise.resolve());
     };

@@ -22,6 +22,9 @@ const HTTP_SERVER_ERROR = 500;
 const SINGLE_FETCH = 1;
 const NO_REQUESTS = 0;
 const EXPECTED_ASKS = ["ask", "ask", "ask"] as const;
+const EXPECTED_DENIES = ["deny", "deny", "deny", "deny"] as const;
+const ESCALATION_DENIAL_MESSAGE =
+    "The command was rejected by an automated review because its safety and authorization could not be confirmed.";
 
 const runPermission = async (options: HarnessOptions = {}): Promise<PermissionRun> => {
     const harness = createHarness(options);
@@ -67,6 +70,40 @@ describe("auto-approve network and response fallbacks", () => {
         expect(runs.map((run) => run.event.effect)).toEqual(EXPECTED_ASKS);
         expect(runs.every((run) => run.fetchCalls === SINGLE_FETCH)).toBe(true);
         expect(runs.every((run) => typeof run.event.message === "undefined")).toBe(true);
+    });
+});
+
+describe("auto-approve escalation denial on review failures", () => {
+    test("denies network and response failures when onEscalate is deny", async () => {
+        const runs = await Promise.all([
+            runPermission({
+                runtime: {
+                    fetchImpl: () => Promise.resolve(createJsonResponse(createReviewBody(), HTTP_SERVER_ERROR)),
+                    onEscalate: "deny"
+                }
+            }),
+            runPermission({
+                runtime: {
+                    fetchImpl: () => Promise.reject(new Error("network down")),
+                    onEscalate: "deny"
+                }
+            }),
+            runPermission({
+                context: () => Promise.reject(new Error("context unavailable")),
+                runtime: {
+                    onEscalate: "deny"
+                }
+            }),
+            runPermission({
+                messages: createSessionMessages().filter((message) => message.id !== "m_target"),
+                runtime: {
+                    onEscalate: "deny"
+                }
+            })
+        ]);
+
+        expect(runs.map((run) => run.event.effect)).toEqual(EXPECTED_DENIES);
+        expect(runs.every((run) => run.event.message === ESCALATION_DENIAL_MESSAGE)).toBe(true);
     });
 });
 
