@@ -87,6 +87,7 @@ const createIntegrationContext = (): { ctx: Context; tool: () => TestTool } => {
         },
         session: {
             context: (): Promise<readonly unknown[]> => Promise.resolve(createSessionMessages({ command: COMMAND })),
+            get: ({ sessionID }: { sessionID: string }) => Promise.resolve({ id: sessionID }),
             synthetic: (): Promise<Record<string, never>> => Promise.resolve({})
         },
         tool: {

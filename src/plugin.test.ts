@@ -176,7 +176,8 @@ const runAutoApprovePermission = async (
             }
         },
         session: {
-            context: (): Promise<unknown[]> => Promise.resolve(createSessionMessages())
+            context: (): Promise<unknown[]> => Promise.resolve(createSessionMessages()),
+            get: ({ sessionID }: { sessionID: string }) => Promise.resolve({ id: sessionID })
         },
         shell: {
             hook: (): Promise<{ dispose(): Promise<void> }> => Promise.resolve({ dispose: noop })
