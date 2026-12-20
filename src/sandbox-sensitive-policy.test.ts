@@ -18,9 +18,22 @@ const mxcConfigSchema = type({
 
 const normalized = (value: string): string => value.replaceAll("\\", "/").toLowerCase();
 
-const expectPathIfPresent = (paths: string[], target: string, alwaysInclude: boolean): void => {
+const expectPathIfPresent = (paths: readonly string[], target: string, alwaysInclude: boolean): void => {
     if (alwaysInclude || fs.existsSync(target)) {
         expect(paths).toContain(normalized(target));
+    }
+};
+
+const expectDeniedPathsIfIncluded = (paths: readonly string[], targets: readonly string[]): void => {
+    for (const target of targets) {
+        const included =
+            process.platform === "win32"
+                ? fs.statSync(path.dirname(target), { throwIfNoEntry: false })?.isDirectory() === true
+                : fs.existsSync(target);
+
+        if (included) {
+            expect(paths).toContain(normalized(target));
+        }
     }
 };
 
@@ -61,7 +74,12 @@ describe("MXC built-in sensitive policy", () => {
 
             const alwaysInclude = process.platform === "win32";
 
-            expectPathIfPresent(denied, path.join(os.homedir(), ".ssh"), alwaysInclude);
+            expectDeniedPathsIfIncluded(denied, [
+                path.join(os.homedir(), ".ssh"),
+                path.join(os.homedir(), ".local", "share", "opencode", "auth.json"),
+                path.join(os.homedir(), ".local", "share", "opencode", "opencode.db")
+            ]);
+
             expectPathIfPresent(readonly, path.join(os.homedir(), ".npmrc"), alwaysInclude);
 
             expect(readonly).toEqual(

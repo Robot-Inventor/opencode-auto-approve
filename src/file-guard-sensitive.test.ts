@@ -41,7 +41,10 @@ const HOME_DENIED_PATHS = [
     [".env"],
     [".env.local"],
     [".npmrc"],
-    [".kube", "config"]
+    [".kube", "config"],
+    [".local", "share", "opencode", "auth.json"],
+    [".local", "share", "opencode", "opencode.db"],
+    [".local", "share", "opencode", "opencode.db-wal"]
 ].map((parts) => path.join(os.homedir(), ...parts));
 
 const configuredXdgConfigHome = process.platform === "linux" ? (process.env["XDG_CONFIG_HOME"] ?? "") : "";

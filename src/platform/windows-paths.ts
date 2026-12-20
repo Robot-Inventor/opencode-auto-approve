@@ -2,7 +2,8 @@ import {
     COMMON_CREDENTIAL_DENIED_HOME_ENTRIES,
     COMMON_CREDENTIAL_READONLY_HOME_ENTRIES,
     COMMON_PROTECTED_HOME_ENTRIES,
-    expandEntries
+    expandEntries,
+    opencodeCredentialPaths
 } from "./credentials";
 import { existingPaths, withCanonicalPaths } from "./paths";
 import type { PathPlatform } from "./types";
@@ -19,9 +20,15 @@ const LEADING_DOT_PREFIXES = /^(?:\.[\\/])+/u;
 const LEADING_SLASHES = /^[\\/]+/u;
 
 const HOME_DIRECTORY = os.homedir();
-const { APPDATA } = process.env;
+const { APPDATA, XDG_DATA_HOME } = process.env;
 const ROAMING_APP_DATA =
     typeof APPDATA === "string" && APPDATA !== "" ? APPDATA : path.join(HOME_DIRECTORY, "AppData", "Roaming");
+
+const DEFAULT_DATA_HOME = path.join(HOME_DIRECTORY, ".local", "share");
+const CONFIGURED_DATA_HOME =
+    typeof XDG_DATA_HOME === "string" && XDG_DATA_HOME !== "" ? path.resolve(XDG_DATA_HOME) : DEFAULT_DATA_HOME;
+
+const DATA_HOMES = [DEFAULT_DATA_HOME, CONFIGURED_DATA_HOME] as const;
 
 const pathKey = (value: string): string => value.toLowerCase();
 
@@ -45,7 +52,8 @@ const PROTECTED_HOME_DIRECTORY_NAMES = [...COMMON_PROTECTED_HOME_ENTRIES, path.j
 const CREDENTIAL_DENIED_HOME_PATHS = withCanonicalPaths(
     [
         ...expandEntries(CREDENTIAL_DENIED_HOME_ENTRIES, HOME_DIRECTORY),
-        ...expandEntries(CREDENTIAL_ROAMING_ENTRIES, ROAMING_APP_DATA)
+        ...expandEntries(CREDENTIAL_ROAMING_ENTRIES, ROAMING_APP_DATA),
+        ...opencodeCredentialPaths(DATA_HOMES)
     ],
     pathKey
 );

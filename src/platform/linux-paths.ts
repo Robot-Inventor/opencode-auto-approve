@@ -2,7 +2,8 @@ import {
     COMMON_CREDENTIAL_DENIED_HOME_ENTRIES,
     COMMON_CREDENTIAL_READONLY_HOME_ENTRIES,
     COMMON_PROTECTED_HOME_ENTRIES,
-    expandEntries
+    expandEntries,
+    opencodeCredentialPaths
 } from "./credentials";
 import { existingPaths, withCanonicalPaths } from "./paths";
 import type { PathPlatform } from "./types";
@@ -45,7 +46,8 @@ const CREDENTIAL_DENIED_HOME_PATHS = withCanonicalPaths(
     [
         ...expandEntries(COMMON_CREDENTIAL_DENIED_HOME_ENTRIES, HOME_DIRECTORY),
         ...expandOverBases(CREDENTIAL_DENIED_CONFIG_ENTRIES, CONFIG_HOMES),
-        ...expandOverBases(CREDENTIAL_DENIED_DATA_ENTRIES, DATA_HOMES)
+        ...expandOverBases(CREDENTIAL_DENIED_DATA_ENTRIES, DATA_HOMES),
+        ...opencodeCredentialPaths(DATA_HOMES)
     ],
     pathKey
 );

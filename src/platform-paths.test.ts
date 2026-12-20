@@ -15,6 +15,69 @@ const restoreEnvironment = (key: string, value: string | undefined): void => {
     }
 };
 
+const SIDECAR_SUFFIXES = ["-wal", "-shm", "-journal"] as const;
+
+const withSidecars = (database: string): string[] => [
+    database,
+    ...SIDECAR_SUFFIXES.map((suffix) => `${database}${suffix}`)
+];
+
+interface OpencodePathsFixture {
+    dataDirectory: string;
+    dataHome: string;
+    defaultDataDirectory: string;
+    overrideDatabase: string;
+    root: string;
+}
+
+const createOpencodePathsFixture = (): OpencodePathsFixture => {
+    const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "opencode-paths-test-")));
+    const dataHome = path.join(root, "data");
+    const dataDirectory = path.join(dataHome, "opencode");
+    const defaultDataDirectory = path.join(platform.paths.homeDirectory, ".local", "share", "opencode");
+    const overrideDatabase = path.join(root, "outside", "custom.db");
+
+    fs.mkdirSync(dataDirectory, { recursive: true });
+    fs.mkdirSync(path.dirname(overrideDatabase), { recursive: true });
+
+    for (const file of ["opencode-v1.db", "opencode-custom.db", "notes.txt"]) {
+        fs.writeFileSync(path.join(dataDirectory, file), "", "utf8");
+    }
+
+    fs.writeFileSync(overrideDatabase, "", "utf8");
+
+    return {
+        dataDirectory,
+        dataHome,
+        defaultDataDirectory,
+        overrideDatabase,
+        root
+    };
+};
+
+const withOpencodeEnvironment = async (
+    dataHome: string,
+    database: string,
+    body: (reloadedPlatform: typeof platform) => Promise<void> | void
+): Promise<void> => {
+    const originalDataHome = process.env["XDG_DATA_HOME"];
+    const originalDatabase = process.env["OPENCODE_DB"];
+
+    process.env["XDG_DATA_HOME"] = dataHome;
+    process.env["OPENCODE_DB"] = database;
+    vi.resetModules();
+
+    try {
+        const { platform: reloadedPlatform } = await import("./platform");
+
+        await body(reloadedPlatform);
+    } finally {
+        restoreEnvironment("XDG_DATA_HOME", originalDataHome);
+        restoreEnvironment("OPENCODE_DB", originalDatabase);
+        vi.resetModules();
+    }
+};
+
 describe("platform paths", () => {
     supportedPlatform("compares path keys according to platform case sensitivity", () => {
         const value = "Sample/Path";
@@ -95,6 +158,50 @@ describe("platform paths", () => {
             restoreEnvironment("XDG_DATA_HOME", originalDataHome);
             vi.resetModules();
             fs.rmSync(root, { force: true, recursive: true });
+        }
+    });
+});
+
+describe("platform paths OpenCode credentials", () => {
+    supportedPlatform("protects OpenCode credential databases, sidecars, and legacy auth files", async () => {
+        const fixture = createOpencodePathsFixture();
+
+        try {
+            await withOpencodeEnvironment(fixture.dataHome, fixture.overrideDatabase, (reloadedPlatform) => {
+                const denied = reloadedPlatform.paths.credentialDeniedHomePaths();
+
+                expect(denied).toEqual(
+                    expect.arrayContaining([
+                        path.join(fixture.dataDirectory, "auth.json"),
+                        ...withSidecars(path.join(fixture.dataDirectory, "opencode.db")),
+                        ...withSidecars(path.join(fixture.dataDirectory, "opencode-v1.db")),
+                        ...withSidecars(path.join(fixture.dataDirectory, "opencode-custom.db")),
+                        ...withSidecars(fixture.overrideDatabase),
+                        path.join(fixture.defaultDataDirectory, "auth.json"),
+                        ...withSidecars(path.join(fixture.defaultDataDirectory, "opencode.db"))
+                    ])
+                );
+
+                expect(denied).not.toContain(fixture.dataDirectory);
+                expect(denied).not.toContain(path.join(fixture.dataDirectory, "notes.txt"));
+            });
+        } finally {
+            fs.rmSync(fixture.root, { force: true, recursive: true });
+        }
+    });
+
+    supportedPlatform("resolves a relative OPENCODE_DB inside the OpenCode data directory", async () => {
+        const fixture = createOpencodePathsFixture();
+        const database = path.join(fixture.dataDirectory, "custom.db");
+
+        try {
+            await withOpencodeEnvironment(fixture.dataHome, "custom.db", (reloadedPlatform) => {
+                const denied = reloadedPlatform.paths.credentialDeniedHomePaths();
+
+                expect(denied).toEqual(expect.arrayContaining(withSidecars(database)));
+            });
+        } finally {
+            fs.rmSync(fixture.root, { force: true, recursive: true });
         }
     });
 });
