@@ -5,6 +5,7 @@ import path from "node:path";
 import { platform } from "./platform";
 
 const linuxOnly = process.platform === "linux" ? test : test.skip;
+const windowsOnly = process.platform === "win32" ? test : test.skip;
 const supportedPlatform = process.platform === "win32" || process.platform === "linux" ? test : test.skip;
 
 const restoreEnvironment = (key: string, value: string | undefined): void => {
@@ -159,6 +160,35 @@ describe("platform paths", () => {
             vi.resetModules();
             fs.rmSync(root, { force: true, recursive: true });
         }
+    });
+});
+
+describe("platform paths Windows credential stores", () => {
+    windowsOnly("protects Windows credential store directories", () => {
+        const home = platform.paths.homeDirectory;
+        const roamingAppData =
+            typeof process.env["APPDATA"] === "string" && process.env["APPDATA"] !== ""
+                ? process.env["APPDATA"]
+                : path.join(home, "AppData", "Roaming");
+
+        const localAppData =
+            typeof process.env["LOCALAPPDATA"] === "string" && process.env["LOCALAPPDATA"] !== ""
+                ? process.env["LOCALAPPDATA"]
+                : path.join(home, "AppData", "Local");
+
+        const denied = platform.paths.credentialDeniedHomePaths();
+
+        expect(denied).toEqual(
+            expect.arrayContaining([
+                path.join(roamingAppData, "Microsoft", "Credentials"),
+                path.join(roamingAppData, "Microsoft", "Protect"),
+                path.join(roamingAppData, "Microsoft", "Vault"),
+                path.join(roamingAppData, "Microsoft", "Crypto"),
+                path.join(localAppData, "Microsoft", "Credentials"),
+                path.join(localAppData, "Microsoft", "Vault"),
+                path.join(localAppData, "Microsoft", "Crypto")
+            ])
+        );
     });
 });
 

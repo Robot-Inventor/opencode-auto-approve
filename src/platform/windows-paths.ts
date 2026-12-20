@@ -50,9 +50,23 @@ const CREDENTIAL_READONLY_HOME_ENTRIES = [
     path.join(".config", "gh", "hosts.yml")
 ] as const;
 
-const CREDENTIAL_ROAMING_ENTRIES = ["gcloud", "terraform.rc", "gnupg", path.join("postgresql", "pgpass.conf")] as const;
+const CREDENTIAL_ROAMING_ENTRIES = [
+    "gcloud",
+    "terraform.rc",
+    "gnupg",
+    path.join("postgresql", "pgpass.conf"),
+    path.join("Microsoft", "Credentials"),
+    path.join("Microsoft", "Protect"),
+    path.join("Microsoft", "Vault"),
+    path.join("Microsoft", "Crypto")
+] as const;
 
-const CREDENTIAL_DENIED_LOCAL_APP_DATA_ENTRIES = [path.join("github-copilot", "hosts.json")] as const;
+const CREDENTIAL_DENIED_LOCAL_APP_DATA_ENTRIES = [
+    path.join("github-copilot", "hosts.json"),
+    path.join("Microsoft", "Credentials"),
+    path.join("Microsoft", "Vault"),
+    path.join("Microsoft", "Crypto")
+] as const;
 
 const CREDENTIAL_READONLY_ROAMING_ENTRIES = [path.join("GitHub CLI", "hosts.yml")] as const;
 
