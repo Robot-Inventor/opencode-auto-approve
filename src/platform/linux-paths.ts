@@ -2,6 +2,7 @@ import {
     COMMON_CREDENTIAL_DENIED_HOME_ENTRIES,
     COMMON_CREDENTIAL_READONLY_HOME_ENTRIES,
     COMMON_PROTECTED_HOME_ENTRIES,
+    cliCredentialPaths,
     expandEntries,
     opencodeCredentialPaths
 } from "./credentials";
@@ -33,7 +34,12 @@ const DATA_HOMES = uniqueBases([DEFAULT_DATA_HOME, resolveXdgDirectory("XDG_DATA
 
 const pathKey = (value: string): string => value;
 
-const CREDENTIAL_DENIED_CONFIG_ENTRIES = ["gcloud", path.join("git", "credentials"), "gnupg"] as const;
+const CREDENTIAL_DENIED_CONFIG_ENTRIES = [
+    "gcloud",
+    path.join("git", "credentials"),
+    "gnupg",
+    path.join("github-copilot", "hosts.json")
+] as const;
 
 const CREDENTIAL_DENIED_DATA_ENTRIES = ["keyrings", "kwalletd"] as const;
 
@@ -47,6 +53,7 @@ const CREDENTIAL_DENIED_HOME_PATHS = withCanonicalPaths(
         ...expandEntries(COMMON_CREDENTIAL_DENIED_HOME_ENTRIES, HOME_DIRECTORY),
         ...expandOverBases(CREDENTIAL_DENIED_CONFIG_ENTRIES, CONFIG_HOMES),
         ...expandOverBases(CREDENTIAL_DENIED_DATA_ENTRIES, DATA_HOMES),
+        ...cliCredentialPaths(HOME_DIRECTORY),
         ...opencodeCredentialPaths(DATA_HOMES)
     ],
     pathKey

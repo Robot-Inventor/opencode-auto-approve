@@ -113,6 +113,9 @@ Dedicated credential paths and workspace patterns (except `.env` and `.env.*` fi
     - `~/.local/share/opencode/auth.json` and `$XDG_DATA_HOME/opencode/auth.json`
     - `~/.local/share/opencode/opencode*.db` and `$XDG_DATA_HOME/opencode/opencode*.db` (including `-wal`, `-shm`, and `-journal` sidecars), the database at `OPENCODE_DB`, and their sidecars
     - `~/.claude/.credentials.json` and `~/.claude.json`
+    - `~/.gemini/oauth_creds.json`, `~/.gemini/gemini-credentials.json`, `~/.gemini/mcp-oauth-tokens.json`, `~/.gemini/a2a-oauth-tokens.json` and `~/.gemini/mcp-oauth-tokens-*.json` (also under `$GEMINI_CLI_HOME/.gemini` when `GEMINI_CLI_HOME` is set)
+    - `~/.copilot/config.json`, `~/.copilot/providers.json`, `~/.copilot/mcp-oauth-config` and `~/.copilot/mcp-secrets` (also under `$COPILOT_HOME` when `COPILOT_HOME` is set)
+    - `~/.config/github-copilot/hosts.json`, `$XDG_CONFIG_HOME/github-copilot/hosts.json` and `%LOCALAPPDATA%\github-copilot\hosts.json`
     - `~/.local/share/keyrings` and `$XDG_DATA_HOME/keyrings`
     - `~/.local/share/kwalletd` and `$XDG_DATA_HOME/kwalletd`
 - Workspace patterns

@@ -121,6 +121,45 @@ const OPENCODE_BLOCKED_PATHS = [
     path.join(OPENCODE_DATA_DIRECTORY, "opencode.db-wal")
 ] as const;
 
+const CLI_BLOCKED_PATHS = [
+    path.join(os.homedir(), ".gemini", "oauth_creds.json"),
+    path.join(os.homedir(), ".gemini", "gemini-credentials.json"),
+    path.join(os.homedir(), ".copilot", "config.json"),
+    path.join(os.homedir(), ".copilot", "mcp-oauth-config", "example.tokens.json"),
+    path.join(os.homedir(), ".config", "github-copilot", "hosts.json")
+] as const;
+
+describe("sandboxed search Gemini CLI and Copilot CLI credential protection", () => {
+    supportedPlatform("rejects and hides Gemini CLI and Copilot CLI credential paths", async () => {
+        await withSearch({ "visible.ts": "needle\n" }, async ({ context, runtime, tool }) => {
+            await Promise.all(
+                CLI_BLOCKED_PATHS.flatMap((target) => [
+                    expect(tool(GREP_TOOL).execute({ path: target, pattern: "needle" }, context())).rejects.toThrow(
+                        "Blocked by sandbox"
+                    ),
+                    expect(tool(GLOB_TOOL).execute({ path: target, pattern: "*" }, context())).rejects.toThrow(
+                        "Blocked by sandbox"
+                    )
+                ])
+            );
+
+            runtime.run = (input): Promise<HostProcessResult> => {
+                for (const target of CLI_BLOCKED_PATHS) {
+                    input.onStdoutLine?.(createGrepMatchLine(target, "needle"));
+                }
+
+                return Promise.resolve(createSuccessResult());
+            };
+
+            const result = await tool(GREP_TOOL).execute({ pattern: "needle" }, context());
+
+            for (const target of CLI_BLOCKED_PATHS) {
+                expect(result.content).not.toContain(target);
+            }
+        });
+    });
+});
+
 describe("sandboxed search OpenCode credential protection", () => {
     supportedPlatform("rejects and hides OpenCode credential database paths", async () => {
         await withSearch({ "visible.ts": "needle\n" }, async ({ context, runtime, tool }) => {
