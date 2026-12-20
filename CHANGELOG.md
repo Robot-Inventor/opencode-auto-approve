@@ -1,5 +1,13 @@
 # opencode-auto-approve
 
+## 0.8.2
+
+### Patch Changes
+
+- [#56](https://github.com/Robot-Inventor/opencode-auto-approve/pull/56) [`34a8184`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/34a818496d222e5a0fbed95b74f449cf5ffaa944) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - fix: bound host process stderr to 8 KiB
+
+- [#58](https://github.com/Robot-Inventor/opencode-auto-approve/pull/58) [`2cc1872`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/2cc1872f7dc47fcff04fa8aa923e566e94394cc0) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - fix: review subagents against root instructions
+
 ## 0.8.1
 
 ### Patch Changes
