@@ -110,6 +110,8 @@ Dedicated credential paths and workspace patterns (except `.env` and `.env.*` fi
     - `~/.netrc` and `~/_netrc`
     - `~/.pgpass` and `%APPDATA%\postgresql\pgpass.conf`
     - `~/.codex/auth.json`
+    - `~/.local/share/opencode/auth.json` and `$XDG_DATA_HOME/opencode/auth.json`
+    - `~/.local/share/opencode/opencode*.db` and `$XDG_DATA_HOME/opencode/opencode*.db` (including `-wal`, `-shm`, and `-journal` sidecars), the database at `OPENCODE_DB`, and their sidecars
     - `~/.claude/.credentials.json` and `~/.claude.json`
     - `~/.local/share/keyrings` and `$XDG_DATA_HOME/keyrings`
     - `~/.local/share/kwalletd` and `$XDG_DATA_HOME/kwalletd`

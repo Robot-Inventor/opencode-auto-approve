@@ -113,3 +113,47 @@ describe("sandboxed search built-in restrictions", () => {
         });
     });
 });
+
+const OPENCODE_DATA_DIRECTORY = path.join(os.homedir(), ".local", "share", "opencode");
+const OPENCODE_BLOCKED_PATHS = [
+    path.join(OPENCODE_DATA_DIRECTORY, "auth.json"),
+    path.join(OPENCODE_DATA_DIRECTORY, "opencode.db"),
+    path.join(OPENCODE_DATA_DIRECTORY, "opencode.db-wal")
+] as const;
+
+describe("sandboxed search OpenCode credential protection", () => {
+    supportedPlatform("rejects and hides OpenCode credential database paths", async () => {
+        await withSearch({ "visible.ts": "needle\n" }, async ({ context, runtime, tool }) => {
+            await Promise.all(
+                OPENCODE_BLOCKED_PATHS.flatMap((target) => [
+                    expect(tool(GREP_TOOL).execute({ path: target, pattern: "needle" }, context())).rejects.toThrow(
+                        "Blocked by sandbox"
+                    ),
+                    expect(tool(GLOB_TOOL).execute({ path: target, pattern: "*" }, context())).rejects.toThrow(
+                        "Blocked by sandbox"
+                    )
+                ])
+            );
+
+            const allowed = path.join(OPENCODE_DATA_DIRECTORY, "notes.txt");
+
+            runtime.run = (input): Promise<HostProcessResult> => {
+                for (const target of OPENCODE_BLOCKED_PATHS) {
+                    input.onStdoutLine?.(createGrepMatchLine(target, "needle"));
+                }
+
+                input.onStdoutLine?.(createGrepMatchLine(allowed, "needle"));
+
+                return Promise.resolve(createSuccessResult());
+            };
+
+            const result = await tool(GREP_TOOL).execute({ pattern: "needle" }, context());
+
+            for (const target of OPENCODE_BLOCKED_PATHS) {
+                expect(result.content).not.toContain(target);
+            }
+
+            expect(result.content).toContain(path.join("opencode", "notes.txt"));
+        });
+    });
+});
