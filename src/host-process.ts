@@ -3,7 +3,7 @@ import type { Readable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { killProcessTree } from "./host-command";
 
-const MAX_STDERR_LENGTH = 16_384;
+const MAX_STDERR_LENGTH = 8_192;
 const STRING_START = 0;
 const NEXT_CHARACTER = 1;
 const NOT_FOUND = -1;
