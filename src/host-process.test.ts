@@ -10,6 +10,9 @@ const TIMEOUT_MS = 150;
 const ABORT_DELAY_MS = 300;
 const ABORT_TIMEOUT_MS = 5_000;
 const NO_TIMEOUT_MS = 0;
+const MAX_STDERR_LENGTH = 8_192;
+const LARGE_STDERR_LENGTH = 16_384;
+const STREAM_TEST_TIMEOUT_MS = 10_000;
 
 const parseLine = (line: string): boolean => {
     JSON.parse(line);
@@ -70,5 +73,18 @@ describe("host process", () => {
                 timeoutMs: NO_TIMEOUT_MS
             })
         ).rejects.toThrow();
+    });
+
+    test("bounds stderr to 8 KiB", async () => {
+        const result = await runHostProcess({
+            args: ["-e", `process.stderr.write("x".repeat(${String(LARGE_STDERR_LENGTH)}))`],
+            command: process.execPath,
+            cwd: process.cwd(),
+            env: process.env,
+            signal: new AbortController().signal,
+            timeoutMs: STREAM_TEST_TIMEOUT_MS
+        });
+
+        expect(result.stderr).toBe("x".repeat(MAX_STDERR_LENGTH));
     });
 });
