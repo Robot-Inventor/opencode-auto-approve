@@ -109,6 +109,10 @@ Dedicated credential paths and workspace patterns (except `.env` and `.env.*` fi
     - `~/.git-credentials`, `~/.config/git/credentials` and `$XDG_CONFIG_HOME/git/credentials`
     - `~/.netrc` and `~/_netrc`
     - `~/.pgpass` and `%APPDATA%\postgresql\pgpass.conf`
+    - `%APPDATA%\Microsoft\Credentials` and `%LOCALAPPDATA%\Microsoft\Credentials`
+    - `%APPDATA%\Microsoft\Protect`
+    - `%APPDATA%\Microsoft\Vault` and `%LOCALAPPDATA%\Microsoft\Vault`
+    - `%APPDATA%\Microsoft\Crypto` and `%LOCALAPPDATA%\Microsoft\Crypto`
     - `~/.codex/auth.json`
     - `~/.local/share/opencode/auth.json` and `$XDG_DATA_HOME/opencode/auth.json`
     - `~/.local/share/opencode/opencode*.db` and `$XDG_DATA_HOME/opencode/opencode*.db` (including `-wal`, `-shm`, and `-journal` sidecars), the database at `OPENCODE_DB`, and their sidecars
