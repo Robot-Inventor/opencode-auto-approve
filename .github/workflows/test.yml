@@ -25,9 +25,14 @@ jobs:
               shell: pwsh
               run: |
                   $version = '16.0.0'
+                  $expectedSha256 = '3302ede09745d33ca2b287bf3c6434c54cb35c3b408a7d3a265939961add5a1a'
                   $archive = Join-Path $env:RUNNER_TEMP 'ripgrep.zip'
                   $destination = Join-Path $env:RUNNER_TEMP 'ripgrep'
                   Invoke-WebRequest "https://github.com/BurntSushi/ripgrep/releases/download/$version/ripgrep-$version-aarch64-pc-windows-msvc.zip" -OutFile $archive
+                  $actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+                  if ($actualSha256 -ne $expectedSha256) {
+                      throw "ripgrep checksum mismatch: expected $expectedSha256, got $actualSha256"
+                  }
                   Expand-Archive -LiteralPath $archive -DestinationPath $destination
                   $rg = Get-ChildItem -LiteralPath $destination -Filter rg.exe -Recurse | Select-Object -First 1
                   $rg.Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
