@@ -48,6 +48,7 @@ interface ConcurrentMessages {
 type HookCallback = (event: TestPermissionEvent) => Promise<void> | void;
 
 interface HarnessOptions {
+    getSession?: (id: string) => Promise<{ id: string; parentID?: string; fork?: { sessionID: string } }>;
     context?: ((sessionID: string) => Promise<readonly SessionContextMessage[]>) | undefined;
     messages?: readonly SessionContextMessage[] | undefined;
     reviewLog?: ReviewLog | undefined;
@@ -223,7 +224,9 @@ const createHarness = (options: HarnessOptions = {}): Harness => {
         },
         session: {
             context: ({ sessionID }: { sessionID: string }): Promise<readonly SessionContextMessage[]> =>
-                context(sessionID)
+                context(sessionID),
+            get: ({ sessionID }: { sessionID: string }) =>
+                options.getSession?.(sessionID) ?? Promise.resolve({ id: sessionID })
         }
     } as unknown as Context;
 

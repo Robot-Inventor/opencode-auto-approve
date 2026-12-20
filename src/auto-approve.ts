@@ -1,10 +1,10 @@
 import { type Answers, type JevFetch, type JevReviewResult, requestJevReview } from "./jev-client";
+import { type BuildReviewEvidenceInput, buildReviewEvidence } from "./review-context";
 import type { ContextErrorDetail, ReviewLog } from "./review-log";
 import { type Decision, decide } from "./review-decision";
 import { JEV_TIMEOUT_MS, TRUSTED_POLICY } from "./jev-policy";
 import type { Context } from "@opencode/plugin/promise/plugin";
 import type { PermissionEvaluation } from "@opencode/plugin/promise/permission";
-import { buildReviewEvidence } from "./review-context";
 import os from "node:os";
 import path from "node:path";
 
@@ -73,16 +73,42 @@ const contextFailure = (detail: ContextErrorDetail): JevReviewResult => ({
     ok: false
 });
 
+const loadReviewMessages = async (
+    context: Context,
+    sessionID: string,
+    ancestorID = sessionID
+): Promise<Pick<BuildReviewEvidenceInput, "messages" | "rootMessages"> | null> => {
+    const session = await context.session.get({ sessionID: ancestorID });
+
+    if (session.fork || session.revert) return null;
+
+    if (session.parentID) {
+        return loadReviewMessages(context, sessionID, session.parentID);
+    }
+
+    const messages = await context.session.context({ sessionID });
+
+    if (ancestorID === sessionID) return { messages };
+
+    const rootMessages = await context.session.context({ sessionID: ancestorID });
+
+    return {
+        messages,
+        rootMessages
+    };
+};
+
 const runReview = ({ context, dependencies, details, sessionID, source }: RunReviewInput): Promise<JevReviewResult> =>
-    context.session
-        .context({ sessionID })
+    loadReviewMessages(context, sessionID)
         .then(
-            (messages) => {
+            (history) => {
+                if (history === null) return contextFailure("invalid_context");
+
                 const built = buildReviewEvidence({
                     command: details.command,
                     cwd: details.workdir,
                     home: dependencies.hostEnvironment.home,
-                    messages,
+                    ...history,
                     os: dependencies.hostEnvironment.os,
                     shell: details.shell,
                     target: {
@@ -93,6 +119,10 @@ const runReview = ({ context, dependencies, details, sessionID, source }: RunRev
                 });
 
                 if (!built.ok) return contextFailure(built.reason);
+
+                if (!built.evidence.humanMessages.some(({ text }) => text.trim())) {
+                    return contextFailure("invalid_context");
+                }
 
                 return requestJevReview(
                     {

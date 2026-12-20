@@ -49,6 +49,7 @@ interface BuildReviewEvidenceInput {
     home: string;
     command: string;
     messages: readonly SessionContextMessage[];
+    rootMessages?: readonly SessionContextMessage[];
     target: ReviewTarget;
 }
 
@@ -111,12 +112,6 @@ const locateTarget = (input: BuildReviewEvidenceInput): LocatedTargetResult => {
 
     if (typeof targetMessage === "undefined") return { ok: false, reason: FAILURE_MISSING_TARGET };
 
-    const compacted = input.messages
-        .slice(STRING_START, targetMessageIndex)
-        .some((message) => message.type === "compaction" && message.status === "completed");
-
-    if (compacted) return { ok: false, reason: FAILURE_COMPACTED };
-
     const { content } = targetMessage;
 
     if (typeof content === "undefined") return { ok: false, reason: FAILURE_MISSING_TARGET };
@@ -136,25 +131,40 @@ const locateTarget = (input: BuildReviewEvidenceInput): LocatedTargetResult => {
 };
 
 const collectPriorContext = (
-    messages: readonly SessionContextMessage[],
+    { messages, rootMessages }: BuildReviewEvidenceInput,
     target: LocatedTarget
 ): CollectContextResult => {
     const humanMessages: HumanMessage[] = [];
     const toolRecords: PriorToolRecord[] = [];
+
+    const priorMessages = messages.slice(STRING_START, target.messageIndex);
+    const isCompacted = (message: SessionContextMessage): boolean =>
+        message.type === "compaction" && message.status === "completed";
+
+    if (priorMessages.some(isCompacted) || rootMessages?.some(isCompacted)) {
+        return {
+            ok: false,
+            reason: FAILURE_COMPACTED
+        };
+    }
+
+    for (const [index, message] of (rootMessages ?? priorMessages).entries()) {
+        if (message.type === "user") {
+            if (typeof message.text !== "string") return { ok: false, reason: FAILURE_INVALID_CONTEXT };
+
+            humanMessages.push({
+                seq: index + INDEX_INCREMENT,
+                text: message.text
+            });
+        }
+    }
 
     for (let messageIndex = STRING_START; messageIndex <= target.messageIndex; messageIndex += INDEX_INCREMENT) {
         const message = messages[messageIndex];
 
         if (typeof message === "undefined") return { ok: false, reason: FAILURE_INVALID_CONTEXT };
 
-        if (message.type === "user") {
-            if (typeof message.text !== "string") return { ok: false, reason: FAILURE_INVALID_CONTEXT };
-
-            humanMessages.push({
-                seq: messageIndex + INDEX_INCREMENT,
-                text: message.text
-            });
-        } else if (message.type === "assistant") {
+        if (message.type === "assistant") {
             const partLimit = messageIndex === target.messageIndex ? target.partIndex : NO_PART_LIMIT;
 
             collectAssistantTools({
@@ -178,7 +188,7 @@ const buildReviewEvidence = (input: BuildReviewEvidenceInput): BuildReviewEviden
 
     if (!located.ok) return located;
 
-    const collected = collectPriorContext(input.messages, located.target);
+    const collected = collectPriorContext(input, located.target);
 
     if (!collected.ok) return collected;
 
