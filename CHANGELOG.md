@@ -1,5 +1,19 @@
 # opencode-auto-approve
 
+## 0.8.3
+
+### Patch Changes
+
+- [#69](https://github.com/Robot-Inventor/opencode-auto-approve/pull/69) [`6c34928`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/6c34928fd35962f17746f2578cd6a8f39d3aab56) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency @microsoft/mxc-sdk to ^1.3.0
+
+- [#65](https://github.com/Robot-Inventor/opencode-auto-approve/pull/65) [`f14916a`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/f14916ae74fab7dd3622018a15dfda38135c8720) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - fix: deny Gemini and Copilot CLI credential paths
+
+- [#62](https://github.com/Robot-Inventor/opencode-auto-approve/pull/62) [`02a3883`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/02a388357aa75a965fdc2d3e89be9f173c37fc19) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - fix: deny OpenCode auth and database paths
+
+- [#66](https://github.com/Robot-Inventor/opencode-auto-approve/pull/66) [`bbbf179`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/bbbf179ed0453de8533059b69bdec8c9dd92a9bf) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - fix: deny Windows credential store paths
+
+- [#60](https://github.com/Robot-Inventor/opencode-auto-approve/pull/60) [`fc4ce3d`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/fc4ce3de724a02352071da03f32bd17e94c66ab3) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - fix: deny review failures when `onEscalate: "deny"`
+
 ## 0.8.2
 
 ### Patch Changes
