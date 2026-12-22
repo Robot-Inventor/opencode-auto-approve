@@ -3,18 +3,17 @@ import type { Readable } from "node:stream";
 import { killProcessTree } from "./host-command";
 
 const MAX_STDERR_LENGTH = 8_192;
+const NO_TIMEOUT_MS = 0;
 const STRING_START = 0;
 const NEXT_CHARACTER = 1;
 const NOT_FOUND = -1;
-const NO_TIMEOUT_MS = 0;
-const TRAILING_CHARACTER_LENGTH = 1;
 
 interface HostProcessOptions {
     args: string[];
     command: string;
     cwd: string;
     env: NodeJS.ProcessEnv;
-    onStdoutLine?: (line: string) => boolean;
+    onStdoutLine?: ((line: string) => boolean) | undefined;
     signal: AbortSignal;
     timeoutMs: number;
 }
@@ -34,8 +33,6 @@ interface ProcessState {
     cancelled: boolean;
     child: ChildProcessByStdio<null, Readable, Readable>;
     options: HostProcessOptions;
-    reject: (reason: Error) => void;
-    resolve: (result: HostProcessResult) => void;
     settled: boolean;
     stderr: string;
     stdoutBuffer: string;
@@ -53,19 +50,8 @@ const CANCELLED_PROCESS_RESULT = {
     timedOut: false
 } as const satisfies HostProcessResult;
 
-const toError = (value: unknown): Error => {
-    if (value instanceof Error) return value;
-
-    return new Error(typeof value === "string" ? value : "Host process callback failed.");
-};
-
-const appendStderr = (state: ProcessState, text: string): void => {
-    if (state.stderr.length >= MAX_STDERR_LENGTH) return;
-
-    const remaining = MAX_STDERR_LENGTH - state.stderr.length;
-
-    state.stderr += text.length <= remaining ? text : text.slice(STRING_START, remaining);
-};
+const shouldSkip = (state: ProcessState): boolean =>
+    state.stoppedEarly || state.timedOut || state.cancelled || typeof state.options.onStdoutLine === "undefined";
 
 const cleanupState = (state: ProcessState): void => {
     if (state.timer !== null) {
@@ -81,19 +67,17 @@ const cleanupState = (state: ProcessState): void => {
 
 const handleLine = (state: ProcessState, rawLine: string): boolean => {
     const { onStdoutLine } = state.options;
-    const isInactive = state.timedOut || state.cancelled;
-    const shouldSkip = state.stoppedEarly || isInactive || typeof onStdoutLine === "undefined";
 
-    if (shouldSkip) return true;
+    if (typeof onStdoutLine === "undefined" || shouldSkip(state)) return true;
 
-    const line = rawLine.endsWith("\r")
-        ? rawLine.slice(STRING_START, rawLine.length - TRAILING_CHARACTER_LENGTH)
-        : rawLine;
+    const line = rawLine.endsWith("\r") ? rawLine.slice(STRING_START, rawLine.length - NEXT_CHARACTER) : rawLine;
 
     try {
         if (!onStdoutLine(line)) return false;
     } catch (error) {
-        state.callbackError = toError(error);
+        const message = typeof error === "string" ? error : "Host process callback failed.";
+
+        state.callbackError = error instanceof Error ? error : new Error(message);
     }
 
     state.stoppedEarly = true;
@@ -103,10 +87,7 @@ const handleLine = (state: ProcessState, rawLine: string): boolean => {
 };
 
 const handleStdout = (state: ProcessState, text: string): void => {
-    const isInactive = state.timedOut || state.cancelled;
-    const shouldSkip = state.stoppedEarly || isInactive || typeof state.options.onStdoutLine === "undefined";
-
-    if (shouldSkip) return;
+    if (shouldSkip(state)) return;
 
     state.stdoutBuffer += text;
 
@@ -139,24 +120,12 @@ const runHostProcess = (options: HostProcessOptions): Promise<HostProcessResult>
                 windowsHide: true
             }),
             options,
-            reject,
-            resolve,
             settled: false,
             stderr: "",
             stdoutBuffer: "",
             stoppedEarly: false,
             timedOut: false,
             timer: null
-        };
-
-        const flushStdout = (): void => {
-            const canFlush = !state.timedOut && !state.cancelled && typeof state.options.onStdoutLine !== "undefined";
-
-            if (canFlush) {
-                if (!state.stoppedEarly && state.stdoutBuffer !== "") {
-                    handleLine(state, state.stdoutBuffer);
-                }
-            }
         };
 
         if (options.timeoutMs > NO_TIMEOUT_MS) {
@@ -180,7 +149,11 @@ const runHostProcess = (options: HostProcessOptions): Promise<HostProcessResult>
         });
 
         state.child.stderr.on("data", (text: string) => {
-            appendStderr(state, text);
+            const remaining = MAX_STDERR_LENGTH - state.stderr.length;
+
+            if (remaining <= STRING_START) return;
+
+            state.stderr += text.slice(STRING_START, remaining);
         });
 
         state.child.on("error", (error) => {
@@ -193,7 +166,10 @@ const runHostProcess = (options: HostProcessOptions): Promise<HostProcessResult>
         state.child.on("close", (exitCode, exitSignal) => {
             if (state.settled) return;
 
-            flushStdout();
+            if (!shouldSkip(state) && state.stdoutBuffer !== "") {
+                handleLine(state, state.stdoutBuffer);
+            }
+
             cleanupState(state);
 
             const wasStoppedByFailure = state.timedOut || state.cancelled;

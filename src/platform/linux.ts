@@ -4,6 +4,7 @@ import {
     createRuntimeDirectory as createRuntimeDirectoryAt,
     resolveMxcExecutable
 } from "../mxc";
+import { type SpawnSyncReturns, spawnSync } from "node:child_process";
 import {
     findExecutable,
     findOnPath,
@@ -18,7 +19,6 @@ import fs from "node:fs";
 import { linuxPaths } from "./paths";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
 import { type } from "arktype";
 
 const LINUX_PROBE_TIMEOUT_MS = 20_000;
@@ -32,10 +32,8 @@ const MIN_BWRAP_PATCH = 0;
 const MIN_BWRAP_VERSION = [MIN_BWRAP_MAJOR, MIN_BWRAP_MINOR, MIN_BWRAP_PATCH] as const;
 const MAX_BWRAP_VERSION_COMPONENT = 4_294_967_295;
 const REALLY_MARKER = "+really";
-const REALLY_MARKER_NOT_FOUND = -1;
 const LEADING_DIGITS = /^\d+/u;
 const BWRAP_FALLBACK_DIRECTORIES = "/usr/local/sbin,/usr/local/bin,/usr/sbin,/usr/bin,/sbin,/bin".split(",");
-
 const UNSUPPORTED_SANDBOX_SHELLS = new Set(["cmd", "nu", "powershell", "pwsh"]);
 const FALLBACK_HOST_SHELLS = ["/bin/bash", "/bin/sh"] as const;
 
@@ -49,6 +47,16 @@ const jsonSchema = type("string.json.parse");
 
 const describeFailure = (result: { status: number | null; stderr: string; stdout: string }): string =>
     result.stderr.trim() || result.stdout.trim() || `exit code ${String(result.status)}`;
+
+const probeOutput = (result: SpawnSyncReturns<string>, errorLabel: string, unavailable: string): string => {
+    if (typeof result.error !== "undefined") {
+        throw new Error(`${errorLabel}: ${result.error.message}`, { cause: result.error });
+    }
+
+    if (result.status !== SUCCESS_EXIT_CODE) throw new Error(`${unavailable}: ${describeFailure(result)}`);
+
+    return result.stdout;
+};
 
 const findBwrapExecutable = (): string | null => {
     const pathDirectories = (process.env["PATH"] ?? "")
@@ -77,9 +85,9 @@ const parseBwrapVersion = (stdout: string): readonly [number, number, number] | 
 
     if (packageName?.toLowerCase() !== "bubblewrap" || typeof versionToken !== "string") return null;
 
-    const markerIndex = versionToken.lastIndexOf(REALLY_MARKER);
-    const effectiveToken =
-        markerIndex === REALLY_MARKER_NOT_FOUND ? versionToken : versionToken.slice(markerIndex + REALLY_MARKER.length);
+    const effectiveToken = versionToken.includes(REALLY_MARKER)
+        ? versionToken.slice(versionToken.lastIndexOf(REALLY_MARKER) + REALLY_MARKER.length)
+        : versionToken;
 
     const components = effectiveToken.split(".").map((part) => Number(LEADING_DIGITS.exec(part)?.[0] ?? Number.NaN));
 
@@ -110,22 +118,16 @@ const probeBwrapVersion = (): void => {
         );
     }
 
-    const result = spawnSync(bwrap, ["--version"], { encoding: "utf8", timeout: BWRAP_PROBE_TIMEOUT_MS });
+    const stdout = probeOutput(
+        spawnSync(bwrap, ["--version"], { encoding: "utf8", timeout: BWRAP_PROBE_TIMEOUT_MS }),
+        "Bubblewrap probe failed",
+        "Bubblewrap (bwrap) is not available on this Linux host"
+    );
 
-    if (typeof result.error !== "undefined") {
-        throw new Error(`Bubblewrap probe failed: ${result.error.message}`, { cause: result.error });
-    }
-
-    if (result.status !== SUCCESS_EXIT_CODE) {
-        throw new Error(`Bubblewrap (bwrap) is not available on this Linux host: ${describeFailure(result)}`);
-    }
-
-    const version = parseBwrapVersion(result.stdout);
+    const version = parseBwrapVersion(stdout);
 
     if (version === null) {
-        throw new Error(
-            `Could not determine the Bubblewrap (bwrap) version: ${result.stdout.trim() || "empty output"}`
-        );
+        throw new Error(`Could not determine the Bubblewrap (bwrap) version: ${stdout.trim() || "empty output"}`);
     }
 
     if (!isSupportedBwrapVersion(version)) {
@@ -136,22 +138,18 @@ const probeBwrapVersion = (): void => {
 };
 
 const probeLxc = (executable: string, network: "allow" | "deny"): void => {
-    const result = spawnSync(executable, ["--available-backends"], {
-        encoding: "utf8",
-        timeout: LINUX_PROBE_TIMEOUT_MS
-    });
-
-    if (typeof result.error !== "undefined") {
-        throw new Error(`MXC probe failed: ${result.error.message}`, { cause: result.error });
-    }
-
-    if (result.status !== SUCCESS_EXIT_CODE) {
-        throw new Error(`MXC is not available on this Linux host: ${describeFailure(result)}`);
-    }
+    const stdout = probeOutput(
+        spawnSync(executable, ["--available-backends"], {
+            encoding: "utf8",
+            timeout: LINUX_PROBE_TIMEOUT_MS
+        }),
+        "MXC probe failed",
+        "MXC is not available on this Linux host"
+    );
 
     const backends = ((): typeof availableBackendsSchema.infer => {
         try {
-            return availableBackendsSchema.assert(jsonSchema.assert(result.stdout));
+            return availableBackendsSchema.assert(jsonSchema.assert(stdout));
         } catch (error) {
             throw new Error("MXC probe returned invalid output", { cause: error });
         }
@@ -197,12 +195,10 @@ const resolveSandboxShell = (shell: string): string => {
 
 const resolveHostShell = (): string => {
     const configured = process.env["SHELL"];
+    const configuredExecutable =
+        typeof configured === "string" && configured !== "" ? findExecutable(configured) : null;
 
-    if (typeof configured === "string" && configured !== "") {
-        const executable = findExecutable(configured);
-
-        if (executable !== null) return executable;
-    }
+    if (configuredExecutable !== null) return configuredExecutable;
 
     return (
         FALLBACK_HOST_SHELLS.find((candidate) => isFile(candidate)) ??

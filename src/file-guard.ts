@@ -137,12 +137,15 @@ const deniedEvent = (event: PermissionEvaluation, context: DecisionContext): Den
 
         if (denial?.hard) return denial;
 
-        if (denial !== null) {
-            firstDenial ??= denial;
-        }
+        firstDenial ??= denial;
     }
 
     return firstDenial;
+};
+
+const denyVerification = (event: PermissionEvaluation): void => {
+    event.effect = "deny";
+    event.message = VERIFICATION_FAILED_MESSAGE;
 };
 
 const applyDecision = (event: PermissionEvaluation, context: DecisionContext): void => {
@@ -154,21 +157,15 @@ const applyDecision = (event: PermissionEvaluation, context: DecisionContext): v
         const effect = denial.hard ? "deny" : context.onUnpermittedPath;
 
         if (effect === "allow") return;
+        if (effect === "ask" && event.effect === "deny") return;
 
-        if (effect === "deny") {
-            event.effect = "deny";
-            event.message = denial.message ?? `Blocked by sandbox: ${denialReason(denial.action, denial.target)}`;
-
-            return;
-        }
-
-        if (event.effect === "deny") return;
-
-        event.effect = "ask";
-        event.message = `Sandbox approval required: ${denialReason(denial.action, denial.target)}`;
+        event.effect = effect;
+        event.message =
+            effect === "ask"
+                ? `Sandbox approval required: ${denialReason(denial.action, denial.target)}`
+                : (denial.message ?? `Blocked by sandbox: ${denialReason(denial.action, denial.target)}`);
     } catch {
-        event.effect = "deny";
-        event.message = VERIFICATION_FAILED_MESSAGE;
+        denyVerification(event);
     }
 };
 
@@ -182,25 +179,24 @@ const registerFileAccessGuard = async (
     });
 
     try {
-        const permissionRegistration = await ctx.permission.hook("evaluate", (event) => {
+        const permissionRegistration = await ctx.permission.hook("evaluate", async (event) => {
             if (!isResourceAction(event.action)) return;
 
-            return ctx.session.get({ sessionID: event.sessionID }).then(
-                ({ location: { directory } }) => {
-                    if (!path.isAbsolute(directory)) {
-                        event.effect = "deny";
-                        event.message = VERIFICATION_FAILED_MESSAGE;
+            try {
+                const {
+                    location: { directory }
+                } = await ctx.session.get({ sessionID: event.sessionID });
 
-                        return;
-                    }
+                if (!path.isAbsolute(directory)) {
+                    denyVerification(event);
 
-                    applyDecision(event, { directory, onUnpermittedPath, policy });
-                },
-                () => {
-                    event.effect = "deny";
-                    event.message = VERIFICATION_FAILED_MESSAGE;
+                    return;
                 }
-            );
+
+                applyDecision(event, { directory, onUnpermittedPath, policy });
+            } catch {
+                denyVerification(event);
+            }
         });
 
         return {

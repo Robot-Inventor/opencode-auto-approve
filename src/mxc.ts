@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
+import { readDirectoryEntries } from "./fs-utils";
 
 const MXC_CONFIG_ENV = "OPENCODE_AUTO_APPROVE_MXC_CONFIG";
 const MXC_LAUNCH_ENV = "OPENCODE_AUTO_APPROVE_MXC_LAUNCH";
@@ -35,15 +36,7 @@ const isProcessAlive = (pid: number): boolean => {
     }
 };
 
-const listEntries = (base: string): fs.Dirent[] => {
-    try {
-        return fs.readdirSync(base, { withFileTypes: true });
-    } catch {
-        return [];
-    }
-};
-
-const removeDirectorySafely = (directory: string): boolean => {
+const removeDirectory = (directory: string): boolean => {
     try {
         fs.rmSync(directory, { force: true, recursive: true });
 
@@ -53,23 +46,24 @@ const removeDirectorySafely = (directory: string): boolean => {
     }
 };
 
+const isStaleRuntimeDirectory = (entry: fs.Dirent): boolean => {
+    if (!entry.isDirectory() || !entry.name.startsWith(RUNTIME_DIRECTORY_PREFIX)) return false;
+
+    const match = /^(?<pid>\d+)-/u.exec(entry.name.slice(RUNTIME_DIRECTORY_PREFIX.length));
+    const pidText = match?.groups?.["pid"];
+
+    if (typeof pidText !== "string") return false;
+
+    const pid = Number(pidText);
+
+    return Number.isInteger(pid) && pid >= MIN_PROCESS_ID && pid !== process.pid && !isProcessAlive(pid);
+};
+
 const cleanupStaleRuntimeDirectories = (base: string): void => {
-    const staleDirectories = listEntries(base).flatMap((entry) => {
-        if (!entry.isDirectory() || !entry.name.startsWith(RUNTIME_DIRECTORY_PREFIX)) return [];
-
-        const match = /^(?<pid>\d+)-/u.exec(entry.name.slice(RUNTIME_DIRECTORY_PREFIX.length));
-        const pidText = match?.groups?.["pid"];
-
-        if (typeof pidText !== "string") return [];
-
-        const pid = Number(pidText);
-        const stale = Number.isInteger(pid) && pid >= MIN_PROCESS_ID && pid !== process.pid && !isProcessAlive(pid);
-
-        return stale ? [path.join(base, entry.name)] : [];
-    });
-
-    for (const directory of staleDirectories) {
-        removeDirectorySafely(directory);
+    for (const entry of readDirectoryEntries(base)) {
+        if (isStaleRuntimeDirectory(entry)) {
+            removeDirectory(path.join(base, entry.name));
+        }
     }
 };
 

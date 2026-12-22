@@ -1,19 +1,19 @@
 import { StringDecoder } from "node:string_decoder";
 import fs from "node:fs";
 
+const STRING_START = 0;
+const ONE_CHARACTER = 1;
+const HALF_DIVISOR = 2;
+const NOT_FOUND = -1;
 const BYTES_PER_KIBIBYTE = 1024;
 const MAX_PREVIEW_BYTES = 51_200;
 const MAX_PREVIEW_LINES = 2_000;
-const HALF_DIVISOR = 2;
-const MAX_HEAD_BYTES = 25_600;
-const MAX_TAIL_BYTES = 25_600;
-const MAX_HEAD_LINES = 1_000;
-const MAX_TAIL_LINES = 1_000;
+const MAX_HEAD_BYTES = MAX_PREVIEW_BYTES / HALF_DIVISOR;
+const MAX_TAIL_BYTES = MAX_PREVIEW_BYTES / HALF_DIVISOR;
+const MAX_HEAD_LINES = MAX_PREVIEW_LINES / HALF_DIVISOR;
+const MAX_TAIL_LINES = MAX_PREVIEW_LINES / HALF_DIVISOR;
 const EXTRA_TAIL_BYTES = 3;
 const DECIMAL_PLACES = 1;
-const ONE_CHARACTER = 1;
-const STRING_START = 0;
-const NOT_FOUND = -1;
 const NEWLINE_BYTE = 10;
 const UTF8_CONTINUATION_MIN = 0x80;
 const UTF8_CONTINUATION_MAX = 0xbf;
@@ -33,20 +33,16 @@ const readRange = (fd: number, start: number, length: number): Buffer => {
     return buffer.subarray(STRING_START, total);
 };
 
-const countLines = (text: string): number => {
-    const lines = text.split("\n");
+const countLines = (text: string): number =>
+    text.split("\n").length - (text.endsWith("\n") ? ONE_CHARACTER : STRING_START);
 
-    return text.endsWith("\n") ? lines.length - ONE_CHARACTER : lines.length;
-};
+const isContinuation = (byte: number | undefined): boolean =>
+    typeof byte !== "undefined" && byte >= UTF8_CONTINUATION_MIN && byte <= UTF8_CONTINUATION_MAX;
 
 const trimLeadingContinuations = (bytes: Buffer, start: number): number => {
     let index = start;
 
-    while (index < bytes.length) {
-        const byte = bytes.at(index) ?? STRING_START;
-
-        if (byte < UTF8_CONTINUATION_MIN || byte > UTF8_CONTINUATION_MAX) break;
-
+    while (index < bytes.length && isContinuation(bytes.at(index))) {
         index += ONE_CHARACTER;
     }
 

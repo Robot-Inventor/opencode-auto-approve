@@ -36,11 +36,14 @@ const readPermissionActionDetails = (metadata: Record<string, unknown> | undefin
     if (typeof metadata === "undefined") return null;
 
     const { command, shell, workdir, workspace } = metadata;
+    const hasCommand = typeof command === "string" && typeof shell === "string" && shell !== "";
+    const hasAbsolutePaths =
+        typeof workdir === "string" &&
+        path.isAbsolute(workdir) &&
+        typeof workspace === "string" &&
+        path.isAbsolute(workspace);
 
-    if (typeof command !== "string") return null;
-    if (typeof shell !== "string" || shell === "") return null;
-    if (typeof workdir !== "string" || !path.isAbsolute(workdir)) return null;
-    if (typeof workspace !== "string" || !path.isAbsolute(workspace)) return null;
+    if (!hasCommand || !hasAbsolutePaths) return null;
 
     return {
         command,
@@ -86,10 +89,7 @@ const runReview = async (
     request: { details: ActionDetails; sessionID: string; source: NonNullable<PermissionEvaluation["source"]> }
 ): Promise<JevReviewResult> => {
     const { details, sessionID, source } = request;
-    const history = await loadReviewMessages(context, sessionID).then(
-        (value) => value,
-        () => "unavailable" as const
-    );
+    const history = await loadReviewMessages(context, sessionID).catch(() => "unavailable" as const);
 
     if (history === "unavailable") return contextFailure("unavailable");
 
@@ -114,10 +114,7 @@ const runReview = async (
         if (!built.evidence.humanMessages.some(({ text }) => text.trim())) return contextFailure("invalid_context");
 
         return await requestJevReview(
-            {
-                evidence: built.evidence,
-                trustedPolicy: TRUSTED_POLICY
-            },
+            { evidence: built.evidence, trustedPolicy: TRUSTED_POLICY },
             {
                 apiKey: dependencies.apiKey,
                 fetchImpl: dependencies.fetchImpl,
@@ -130,15 +127,10 @@ const runReview = async (
 };
 
 const buildDenialMessage = (answers: Answers): string => {
-    const reasons: string[] = [];
-
-    if (answers.risk.choice === "critical") {
-        reasons.push("its risk was assessed as critical");
-    }
-
-    if (answers.authorization.choice === "conflict") {
-        reasons.push("it conflicts with the user's instructions");
-    }
+    const reasons = [
+        ...(answers.risk.choice === "critical" ? ["its risk was assessed as critical"] : []),
+        ...(answers.authorization.choice === "conflict" ? ["it conflicts with the user's instructions"] : [])
+    ] as const;
 
     return `The command was rejected by an automated review because ${reasons.join(" and ")}.`;
 };
@@ -192,17 +184,10 @@ const registerAutoApprove = async (
 
         if (typeof source === "undefined") return;
 
-        const review = await runReview(ctx, dependencies, {
-            details,
-            sessionID: event.sessionID,
-            source
-        });
+        const review = await runReview(ctx, dependencies, { details, sessionID: event.sessionID, source });
 
         if (!review.ok) {
-            reviewLog.record(event.sessionID, source.id, {
-                failure: review.failure,
-                ok: false
-            });
+            reviewLog.record(event.sessionID, source.id, { failure: review.failure, ok: false });
 
             if (onEscalate === "deny") {
                 denyEscalation(event);
@@ -213,11 +198,7 @@ const registerAutoApprove = async (
 
         const decision = decide(review.answers);
 
-        reviewLog.record(event.sessionID, source.id, {
-            decision,
-            ok: true,
-            response: review.response
-        });
+        reviewLog.record(event.sessionID, source.id, { decision, ok: true, response: review.response });
 
         if (decision === "escalate" && onEscalate === "deny") {
             denyEscalation(event);

@@ -21,7 +21,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { type } from "arktype";
-import { windowsPaths } from "./windows-paths";
+import { windowsPaths } from "./paths";
 
 const PROBE_TIMEOUT_MS = 15_000;
 const SUCCESS_EXIT_CODE = 0;
@@ -86,19 +86,23 @@ const buildEnvironmentEntries = (env: Record<string, string | undefined>): strin
         const internalName = upper === MXC_LAUNCH_ENV || upper === MXC_CONFIG_ENV;
 
         if (typeof value === "undefined" || internalName) return [];
-        if (upper === "SYSTEMROOT" || upper === "LOCALAPPDATA") return [`${upper}=${value}`];
 
-        return [`${key}=${value}`];
+        const normalizedKey = upper === "SYSTEMROOT" || upper === "LOCALAPPDATA" ? upper : key;
+
+        return [`${normalizedKey}=${value}`];
     });
 
     const keys = new Set(Object.keys(env).map((key) => key.toUpperCase()));
 
-    if (!keys.has("SYSTEMROOT") && typeof process.env["SystemRoot"] !== "undefined") {
-        entries.push(`SYSTEMROOT=${process.env["SystemRoot"]}`);
-    }
+    for (const [upper, envKey] of [
+        ["SYSTEMROOT", "SystemRoot"],
+        ["LOCALAPPDATA", "LOCALAPPDATA"]
+    ] as const) {
+        const value = process.env[envKey];
 
-    if (!keys.has("LOCALAPPDATA") && typeof process.env["LOCALAPPDATA"] !== "undefined") {
-        entries.push(`LOCALAPPDATA=${process.env["LOCALAPPDATA"]}`);
+        if (!keys.has(upper) && typeof value !== "undefined") {
+            entries.push(`${upper}=${value}`);
+        }
     }
 
     return entries;
@@ -179,13 +183,13 @@ const buildProcessCommandLine = (shell: string, command: string): string => {
     return [quoteWindowsArgument(shell), ...args].join(" ");
 };
 
-const quotePowerShell = (value: string): string => `'${value.replaceAll("'", "''")}'`;
-
 const buildLaunchCommand = (shell: string, executable: string, configPath: string): string => {
     if (shellBaseName(shell) === "cmd") return `%${MXC_LAUNCH_ENV}%`;
 
     if (isPowerShell(shell)) {
-        return `& ${quotePowerShell(executable)} --config ${quotePowerShell(configPath)}; exit $LASTEXITCODE`;
+        const quote = (value: string): string => `'${value.replaceAll("'", "''")}'`;
+
+        return `& ${quote(executable)} --config ${quote(configPath)}; exit $LASTEXITCODE`;
     }
 
     throw new Error(`Unsupported shell for the MXC sandbox: ${shell}`);

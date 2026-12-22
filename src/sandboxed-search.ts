@@ -44,7 +44,6 @@ interface SearchRunOptions<T> {
     action: "glob" | "grep";
     args: (target: string) => string[];
     collect: (state: CollectorState<T>, line: string) => boolean;
-    displayPath: string;
     globErrorLabel: "include" | "pattern";
     input: { limit: number; path: string | null; pattern: string };
     metadata: Record<string, unknown>;
@@ -115,15 +114,6 @@ const runRipgrep = async (
     return result;
 };
 
-const createCollectorState = <T>(limit: number, realWorkspace: string): CollectorState<T> => ({
-    cwd: realWorkspace,
-    items: [],
-    limit,
-    realWorkspace,
-    truncated: false,
-    workspace: realWorkspace
-});
-
 const executeSearch = async <T>(
     dependencies: SearchDependencies,
     context: ToolContext,
@@ -143,11 +133,16 @@ const executeSearch = async <T>(
         source: toolSource(context)
     });
 
-    const state = createCollectorState<T>(options.input.limit, dependencies.realWorkspace);
+    const state: CollectorState<T> = {
+        items: [],
+        limit: options.input.limit,
+        truncated: false,
+        workspace: dependencies.realWorkspace
+    };
 
     await runRipgrep(dependencies, context, {
         args: options.args(resolvedTarget),
-        displayPath: options.displayPath,
+        displayPath: options.input.path ?? DEFAULT_PATH,
         globErrorLabel: options.globErrorLabel,
         hasOutput: () => Boolean(state.items.length),
         onStdoutLine: (line) => options.collect(state, line)
@@ -181,7 +176,6 @@ const executeGrep = async (
         action: "grep",
         args: (target) => buildGrepArgs(input, target),
         collect: collectGrepLine,
-        displayPath: input.path ?? DEFAULT_PATH,
         globErrorLabel: "include",
         input,
         metadata
@@ -219,7 +213,6 @@ const executeGlob = async (
         action: "glob",
         args: (target) => buildGlobArgs(input, target),
         collect: collectGlobLine,
-        displayPath: input.path ?? DEFAULT_PATH,
         globErrorLabel: "pattern",
         input,
         metadata

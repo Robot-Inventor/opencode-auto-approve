@@ -138,10 +138,6 @@ const buildErrorNotification = (input: BackgroundWatchInput, error: unknown): Ba
     };
 };
 
-const sendNotification = (sendSynthetic: SendSynthetic, notification: BackgroundNotification): void => {
-    void sendSynthetic(notification).catch(() => null);
-};
-
 const createBackgroundCommandManager = (sendSynthetic: SendSynthetic): BackgroundCommandManager => {
     const activeStops = new Set<() => void>();
     let disposed = false;
@@ -174,7 +170,7 @@ const createBackgroundCommandManager = (sendSynthetic: SendSynthetic): Backgroun
                     return;
                 }
 
-                sendNotification(sendSynthetic, buildSuccessNotification(input, result));
+                void sendSynthetic(buildSuccessNotification(input, result)).catch(() => null);
             },
             (error: unknown) => {
                 settle();
@@ -182,7 +178,7 @@ const createBackgroundCommandManager = (sendSynthetic: SendSynthetic): Backgroun
 
                 if (disposed) return;
 
-                sendNotification(sendSynthetic, buildErrorNotification(input, error));
+                void sendSynthetic(buildErrorNotification(input, error)).catch(() => null);
             }
         );
 

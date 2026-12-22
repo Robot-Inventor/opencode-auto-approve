@@ -53,9 +53,11 @@ const failure = (details: ReviewFailure): JevReviewResult => ({
 });
 
 const interpretResponse = (response: Response, body: string): JevReviewResult => {
+    const failureBody = (): string => truncateFailureBody(body);
+
     if (!response.ok) {
         return failure({
-            body: truncateFailureBody(body),
+            body: failureBody(),
             reason: "http_error",
             status: response.status
         });
@@ -63,23 +65,12 @@ const interpretResponse = (response: Response, body: string): JevReviewResult =>
 
     const parsed = parseJson(body);
 
-    if (parsed === INVALID_JSON) return failure({ body: truncateFailureBody(body), reason: "invalid_json" });
+    if (parsed === INVALID_JSON) return failure({ body: failureBody(), reason: "invalid_json" });
 
     const validated = jevResponseSchema(parsed);
 
-    if (validated instanceof type.errors) {
-        return failure({
-            body: truncateFailureBody(body),
-            reason: "schema_mismatch"
-        });
-    }
-
-    if (validated.model !== JEV_MODEL) {
-        return failure({
-            body: truncateFailureBody(body),
-            reason: "model_mismatch"
-        });
-    }
+    if (validated instanceof type.errors) return failure({ body: failureBody(), reason: "schema_mismatch" });
+    if (validated.model !== JEV_MODEL) return failure({ body: failureBody(), reason: "model_mismatch" });
 
     return {
         answers: validated.answers,

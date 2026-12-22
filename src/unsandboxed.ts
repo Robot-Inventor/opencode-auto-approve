@@ -77,6 +77,8 @@ interface CommandRunInput {
     watchInput: BackgroundWatchInput;
 }
 
+const describeError = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
 const resolveTimeout = (timeout: number | null, background: boolean): number => {
     if (timeout === null || timeout === NO_TIMEOUT_MS) return background ? NO_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
 
@@ -117,7 +119,7 @@ const startUnsandboxedCommand = (
     } catch (error) {
         removeCommandOutput(outputPath);
 
-        throw new Error(`Unable to execute command: ${error instanceof Error ? error.message : String(error)}`, {
+        throw new Error(`Unable to execute command: ${describeError(error)}`, {
             cause: error
         });
     }
@@ -188,7 +190,7 @@ const runInForeground = async (input: CommandRunInput): Promise<ToolResponse> =>
         input.handle.kill();
         removeCommandOutput(input.handle.outputPath);
 
-        throw new Error(`Unable to execute command: ${error instanceof Error ? error.message : String(error)}`, {
+        throw new Error(`Unable to execute command: ${describeError(error)}`, {
             cause: error
         });
     }

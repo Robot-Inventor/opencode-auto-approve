@@ -10,14 +10,6 @@ const EXTENDED_UNC_PREFIX = "\\\\?\\UNC\\";
 const EXTENDED_PREFIX = "\\\\?\\";
 const DEVICE_PREFIX = "\\??\\";
 
-const isMissingPathError = (error: unknown): boolean => {
-    const isObjectError = typeof error === "object" && error !== null;
-
-    if (!isObjectError || !("code" in error)) return false;
-
-    return typeof error.code === "string" && MISSING_PATH_CODES.has(error.code);
-};
-
 const stripExtendedPrefix = (value: string): string => {
     if (value.startsWith(EXTENDED_UNC_PREFIX)) return `\\\\${value.slice(EXTENDED_UNC_PREFIX.length)}`;
 
@@ -38,7 +30,10 @@ const lstatOrNull = (value: string): fs.Stats | null => {
     try {
         return fs.lstatSync(value);
     } catch (error) {
-        if (isMissingPathError(error)) return null;
+        const isObjectError = typeof error === "object" && error !== null;
+        const code = isObjectError && "code" in error ? error.code : null;
+
+        if (typeof code === "string" && MISSING_PATH_CODES.has(code)) return null;
 
         throw error;
     }
@@ -78,9 +73,7 @@ const resolveRealPath = (input: string): string => {
             stats = lstatOrNull(current);
         }
 
-        if (!stats.isSymbolicLink()) {
-            return path.join(fs.realpathSync.native(current), ...tail);
-        }
+        if (!stats.isSymbolicLink()) return path.join(fs.realpathSync.native(current), ...tail);
 
         absolute = path.resolve(path.dirname(current), stripExtendedPrefix(fs.readlinkSync(current)), ...tail);
     }

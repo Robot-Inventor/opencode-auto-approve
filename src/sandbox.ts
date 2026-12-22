@@ -27,7 +27,7 @@ interface SandboxCommandInput {
     args: string[];
     cwd: string;
     executable: string;
-    onStdoutLine?: (line: string) => boolean;
+    onStdoutLine?: ((line: string) => boolean) | undefined;
     signal: AbortSignal;
     timeoutMs: number;
 }
@@ -58,60 +58,59 @@ const removeJobFile = (configPath: string): void => {
     fs.rmSync(configPath, { force: true });
 };
 
-const createJobConfig = ({ commandLine, cwd, env, policies }: JobConfigInput): Record<string, unknown> => ({
-    ...platform.sandbox.createBackendConfig(policies.capabilities),
-    containment: platform.sandbox.containment,
-    filesystem: {
-        deniedPaths: policies.deniedPaths,
-        readonlyPaths: policies.readonlyPaths,
-        readwritePaths: policies.readwritePaths
-    },
-    lifecycle: {
-        destroyOnExit: true
-    },
-    network: policies.network,
-    process: {
-        commandLine,
-        cwd,
-        env,
-        inheritDefaultEnv: true,
-        timeout: NO_TIMEOUT_MS
-    },
-    version: MXC_VERSION
-});
+const createJobPath = (runtimeDirectory: string): string => path.join(runtimeDirectory, `job-${randomUUID()}.json`);
+
+const writeJobConfig = (configPath: string, input: JobConfigInput): void => {
+    const config: Record<string, unknown> = {
+        ...platform.sandbox.createBackendConfig(input.policies.capabilities),
+        containment: platform.sandbox.containment,
+        filesystem: {
+            deniedPaths: input.policies.deniedPaths,
+            readonlyPaths: input.policies.readonlyPaths,
+            readwritePaths: input.policies.readwritePaths
+        },
+        lifecycle: {
+            destroyOnExit: true
+        },
+        network: input.policies.network,
+        process: {
+            commandLine: input.commandLine,
+            cwd: input.cwd,
+            env: input.env,
+            inheritDefaultEnv: true,
+            timeout: NO_TIMEOUT_MS
+        },
+        version: MXC_VERSION
+    };
+
+    fs.writeFileSync(configPath, JSON.stringify(config), "utf8");
+};
 
 const createRun =
     (context: PrepareContext): MxcRuntime["run"] =>
     async (input) => {
-        const configPath = path.join(context.runtimeDirectory, `job-${randomUUID()}.json`);
-        const commandLine = platform.shell.buildArgvCommandLine(input.executable, input.args);
+        const configPath = createJobPath(context.runtimeDirectory);
         const policies = createPolicies(
             createSearchPathPolicy(context.pathPolicy, context.runtimeDirectory),
             context.options
         );
 
-        const config = createJobConfig({
-            commandLine,
-            cwd: path.resolve(context.workspace, input.cwd),
-            env: platform.sandbox.buildEnvironmentEntries(process.env),
-            policies
-        });
-
         try {
-            fs.writeFileSync(configPath, JSON.stringify(config), "utf8");
+            writeJobConfig(configPath, {
+                commandLine: platform.shell.buildArgvCommandLine(input.executable, input.args),
+                cwd: path.resolve(context.workspace, input.cwd),
+                env: platform.sandbox.buildEnvironmentEntries(process.env),
+                policies
+            });
 
             return await runHostProcess({
                 args: ["--config", configPath],
                 command: context.mxcExecutable,
                 cwd: context.workspace,
                 env: process.env,
+                onStdoutLine: input.onStdoutLine,
                 signal: input.signal,
-                timeoutMs: input.timeoutMs,
-                ...(typeof input.onStdoutLine === "undefined"
-                    ? {}
-                    : {
-                          onStdoutLine: input.onStdoutLine
-                      })
+                timeoutMs: input.timeoutMs
             });
         } finally {
             removeJobFile(configPath);
@@ -121,7 +120,7 @@ const createRun =
 const createPrepare =
     (context: PrepareContext): ((event: ShellCreateEvent) => void) =>
     (event) => {
-        const configPath = path.join(context.runtimeDirectory, `job-${randomUUID()}.json`);
+        const configPath = createJobPath(context.runtimeDirectory);
 
         try {
             const cwd = path.resolve(context.workspace, event.cwd);
@@ -136,14 +135,13 @@ const createPrepare =
                 );
             }
 
-            const config = createJobConfig({
+            writeJobConfig(configPath, {
                 commandLine,
                 cwd,
                 env: platform.sandbox.buildEnvironmentEntries(event.env),
                 policies: createPolicies(refreshed, context.options)
             });
 
-            fs.writeFileSync(configPath, JSON.stringify(config), "utf8");
             event.env[MXC_CONFIG_ENV] = configPath;
             platform.shell.applyLaunchEnvironment?.({
                 configPath,

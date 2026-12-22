@@ -1,5 +1,6 @@
 import { isPathWithin, relativeWithin, resolveRealPath } from "./path-utils";
-import fs from "node:fs";
+import { readDirectoryEntries, statOrNull } from "./fs-utils";
+import type fs from "node:fs";
 import path from "node:path";
 import { platform } from "./platform";
 
@@ -26,132 +27,84 @@ interface WorkspaceRestrictions {
     readonlyPaths: string[];
 }
 
-const credentialDeniedHomePaths = (): readonly string[] => platform.paths.credentialDeniedHomePaths();
-const credentialReadonlyHomePaths = (): readonly string[] => platform.paths.credentialReadonlyHomePaths();
-const protectedHomeDirectories = (): readonly string[] => platform.paths.protectedHomeDirectories();
+const HOME_BLOCKED_PATHS = [
+    ...platform.paths.credentialDeniedHomePaths(),
+    ...platform.paths.credentialReadonlyHomePaths()
+] as const;
 
-const relativeSegments = (relative: string): string[] => relative.split(/[\\/]+/u).filter((segment) => segment !== "");
+const protectedHomePaths = platform.paths.protectedHomeDirectories();
 
-const isEnvFileName = (name: string): boolean => {
-    const lower = name.toLowerCase();
+const relativeSegments = (relative: string): string[] => relative.split(/[\\/]+/u);
 
-    return lower === ENV_FILE_NAME || (lower.startsWith(ENV_FILE_PREFIX) && lower !== ENV_EXAMPLE_NAME);
-};
+const isEnvFileName = (name: string): boolean =>
+    name === ENV_FILE_NAME || (name.startsWith(ENV_FILE_PREFIX) && name !== ENV_EXAMPLE_NAME);
 
-const isWorkspaceCredentialName = (name: string): boolean => {
-    const lower = name.toLowerCase();
+const isWorkspaceCredentialName = (name: string): boolean =>
+    CREDENTIAL_DIRECTORY_NAMES.has(name) ||
+    CREDENTIAL_FILE_NAMES.has(name) ||
+    name.endsWith(PEM_SUFFIX) ||
+    name.endsWith(P12_SUFFIX);
 
-    return (
-        CREDENTIAL_DIRECTORY_NAMES.has(lower) ||
-        CREDENTIAL_FILE_NAMES.has(lower) ||
-        lower.endsWith(PEM_SUFFIX) ||
-        lower.endsWith(P12_SUFFIX)
-    );
-};
+const isProtectedConfigName = (name: string): boolean => PROTECTED_CONFIG_NAMES.has(name);
 
-const HOME_BLOCKED_PATHS = [...credentialDeniedHomePaths(), ...credentialReadonlyHomePaths()] as const;
-const protectedHomePaths = protectedHomeDirectories();
-
-const matchesEnvPath = (target: string): boolean =>
-    relativeSegments(path.resolve(target).toLowerCase()).some((segment) => isEnvFileName(segment));
-
-const matchesWorkspaceCredential = (target: string, workspace: string): boolean => {
+const matchesWorkspaceSegment = (target: string, workspace: string, predicate: (name: string) => boolean): boolean => {
     const relative = relativeWithin(workspace, target);
 
-    return (
-        relative !== null &&
-        relativeSegments(relative.toLowerCase()).some((segment) => isWorkspaceCredentialName(segment))
-    );
+    return relative !== null && relativeSegments(relative.toLowerCase()).some(predicate);
 };
+
+const matchesEnvPath = (target: string): boolean =>
+    relativeSegments(path.resolve(target).toLowerCase()).some(isEnvFileName);
 
 const isAlwaysBlockedPath = (target: string, workspace: string): boolean =>
     HOME_BLOCKED_PATHS.some((entry) => isPathWithin(entry, target)) ||
     matchesEnvPath(target) ||
-    matchesWorkspaceCredential(target, workspace);
+    matchesWorkspaceSegment(target, workspace, isWorkspaceCredentialName);
 
-const isProtectedConfigPath = (target: string, workspace: string): boolean => {
-    if (protectedHomePaths.some((directory) => isPathWithin(directory, target))) return true;
-
-    const relative = relativeWithin(workspace, target);
-
-    return (
-        relative !== null &&
-        relativeSegments(relative.toLowerCase()).some((segment) => PROTECTED_CONFIG_NAMES.has(segment))
-    );
-};
-
-const readDirectoryEntries = (directory: string): fs.Dirent[] => {
-    try {
-        return fs.readdirSync(directory, { withFileTypes: true });
-    } catch {
-        return [];
-    }
-};
+const isProtectedConfigPath = (target: string, workspace: string): boolean =>
+    protectedHomePaths.some((directory) => isPathWithin(directory, target)) ||
+    matchesWorkspaceSegment(target, workspace, isProtectedConfigName);
 
 const hasMultipleHardLinks = (stats: fs.Stats): boolean => stats.isFile() && stats.nlink > SINGLE_HARD_LINK;
 
-const statEntry = (value: string): fs.Stats | null => {
-    try {
-        return fs.statSync(value, { throwIfNoEntry: false }) ?? null;
-    } catch {
-        return null;
-    }
-};
-
 const collectMultiLinkPaths = (paths: readonly string[]): string[] => {
-    const multiLinkPaths: string[] = [];
+    const visit = (value: string, inGitDirectory: boolean): string[] => {
+        const stats = statOrNull(value);
 
-    const visit = (directory: string, inGitDirectory: boolean): void => {
-        for (const entry of readDirectoryEntries(directory)) {
-            const fullPath = path.join(directory, entry.name);
+        if (stats === null) return [];
+
+        if (!stats.isDirectory()) return hasMultipleHardLinks(stats) ? [value] : [];
+
+        return readDirectoryEntries(value).flatMap((entry) => {
+            const fullPath = path.join(value, entry.name);
 
             if (entry.isDirectory()) {
                 const isGitStore = inGitDirectory && GIT_STORE_DIRECTORY_NAMES.has(entry.name);
 
-                if (!isGitStore) {
-                    visit(fullPath, inGitDirectory || entry.name === GIT_DIRECTORY_NAME);
-                }
-            } else {
-                const stats = statEntry(fullPath);
-
-                if (stats !== null && hasMultipleHardLinks(stats)) {
-                    multiLinkPaths.push(fullPath);
-                }
+                return isGitStore ? [] : visit(fullPath, inGitDirectory || entry.name === GIT_DIRECTORY_NAME);
             }
-        }
+
+            const childStats = statOrNull(fullPath);
+
+            return childStats !== null && hasMultipleHardLinks(childStats) ? [fullPath] : [];
+        });
     };
 
-    for (const value of paths) {
-        const stats = statEntry(value);
-
-        if (stats !== null) {
-            if (stats.isDirectory()) {
-                visit(value, path.basename(value) === GIT_DIRECTORY_NAME);
-            } else if (hasMultipleHardLinks(stats)) {
-                multiLinkPaths.push(value);
-            }
-        }
-    }
-
-    return multiLinkPaths;
+    return paths.flatMap((value) => visit(value, path.basename(value) === GIT_DIRECTORY_NAME));
 };
 
-const isBroadWorkspace = (workspace: string): boolean => {
-    const { homeDirectory } = platform.paths;
-    let realHomeDirectory = path.resolve(homeDirectory);
-
+const realPathOrInput = (value: string): string => {
     try {
-        realHomeDirectory = resolveRealPath(homeDirectory);
+        return resolveRealPath(value);
     } catch {
-        // resolveRealPath rejects namespace paths; the resolved form is the best available answer there.
+        return path.resolve(value);
     }
-
-    return (
-        isPathWithin(workspace, homeDirectory) ||
-        isPathWithin(workspace, realHomeDirectory) ||
-        path.dirname(workspace) === workspace
-    );
 };
+
+const isBroadWorkspace = (workspace: string): boolean =>
+    isPathWithin(workspace, platform.paths.homeDirectory) ||
+    isPathWithin(workspace, realPathOrInput(platform.paths.homeDirectory)) ||
+    path.dirname(workspace) === workspace;
 
 const scanWorkspaceRestrictions = (workspaceInput: string): WorkspaceRestrictions => {
     const workspace = path.resolve(workspaceInput);
@@ -176,7 +129,7 @@ const scanWorkspaceRestrictions = (workspaceInput: string): WorkspaceRestriction
                     restrictions.readonlyPaths.push(fullPath);
                 }
 
-                if (PROTECTED_CONFIG_NAMES.has(name)) {
+                if (isProtectedConfigName(name)) {
                     restrictions.protectedPaths.push(fullPath);
                 }
 
@@ -200,12 +153,9 @@ const scanWorkspaceRestrictions = (workspaceInput: string): WorkspaceRestriction
 const findHardLinkedHomeCredentialPaths = (): string[] => collectMultiLinkPaths([...HOME_BLOCKED_PATHS]);
 
 export {
-    credentialDeniedHomePaths,
-    credentialReadonlyHomePaths,
     findHardLinkedHomeCredentialPaths,
     hasMultipleHardLinks,
     isAlwaysBlockedPath,
     isProtectedConfigPath,
-    protectedHomeDirectories,
     scanWorkspaceRestrictions
 };

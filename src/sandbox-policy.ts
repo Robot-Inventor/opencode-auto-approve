@@ -28,7 +28,7 @@ const createPolicies = (pathPolicy: SandboxPathPolicy, options: SandboxOptions):
     const allowNetwork = options.network === "allow";
     const keepMissing = platform.sandbox.allowMissingFilesystemPaths;
     const selectPaths = (paths: string[], predicate: (value: string) => boolean): string[] =>
-        keepMissing ? paths.filter(predicate) : paths.filter((value) => fs.existsSync(value));
+        paths.filter((value) => (keepMissing ? predicate(value) : fs.existsSync(value)));
 
     return {
         capabilities: allowNetwork ? ["internetClient"] : [],

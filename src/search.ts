@@ -4,15 +4,15 @@ import path from "node:path";
 import { platform } from "./platform";
 import { type } from "arktype";
 
+const STRING_START = 0;
+const MIN_SURROGATE_LENGTH = 1;
+const PREVIEW_CENTER_DIVISOR = 2;
 const MAX_LINE_CHARS = 2_000;
 const MAX_SUBMATCHES = 100;
 const DEFAULT_SEARCH_LIMIT = 100;
 const DEFAULT_PATH = ".";
 const EMPTY = "";
 const ELLIPSIS = "...";
-const STRING_START = 0;
-const MIN_SURROGATE_LENGTH = 1;
-const PREVIEW_CENTER_DIVISOR = 2;
 const HIGH_SURROGATE_START = 0xd800;
 const HIGH_SURROGATE_END = 0xdbff;
 const LOW_SURROGATE_START = 0xdc00;
@@ -63,7 +63,7 @@ const rawMatchSchema = type({
 });
 
 type RawData = typeof rawDataSchema.infer;
-type RawMatchData = typeof rawMatchSchema.infer;
+
 interface SearchEntry {
     path: string;
     type: "file";
@@ -84,10 +84,8 @@ interface SearchMatch {
 }
 
 interface CollectorState<T> {
-    cwd: string;
     items: T[];
     limit: number;
-    realWorkspace: string;
     truncated: boolean;
     workspace: string;
 }
@@ -144,27 +142,6 @@ const buildGlobArgs = (input: GlobInput, target: string): string[] => [
     target.endsWith(path.sep) ? target : `${target}${path.sep}`
 ];
 
-const parseJson = (line: string): unknown => {
-    try {
-        return JSON.parse(line);
-    } catch (error) {
-        throw new Error("Invalid ripgrep JSON output", { cause: error });
-    }
-};
-
-const parseMatchLine = (line: string): RawMatchData | null => {
-    const parsed: unknown = parseJson(line);
-    const isObject = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed);
-
-    if (!isObject || Reflect.get(parsed, "type") !== "match") return null;
-
-    const match = rawMatchSchema(parsed);
-
-    if (match instanceof type.errors) throw new Error("Invalid ripgrep match output", { cause: match });
-
-    return match;
-};
-
 const rawText = (data: RawData): string =>
     "text" in data ? data.text : Buffer.from(data.bytes, "base64").toString("utf8");
 
@@ -203,20 +180,29 @@ const preview = (data: RawData, match = STRING_START): string => {
 
     if (text.length <= MAX_LINE_CHARS) return text;
 
-    const before = bytes.subarray(STRING_START, match).toString("utf8");
-
-    return around(text, before.length);
+    return around(text, bytes.subarray(STRING_START, match).toString("utf8").length);
 };
 
-const normalizePath = (value: string): string => platform.paths.normalizeSearchPath(value);
+const parseJson = (line: string): unknown => {
+    try {
+        return JSON.parse(line);
+    } catch (error) {
+        throw new Error("Invalid ripgrep JSON output", { cause: error });
+    }
+};
 
-const parseGrepMatch = (line: string, cwd: string, workspace: string): SearchMatch | null => {
-    const match = parseMatchLine(line);
+const parseGrepMatch = (line: string, workspace: string): SearchMatch | null => {
+    const parsed: unknown = parseJson(line);
+    const isObject = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed);
 
-    if (match === null) return null;
+    if (!isObject || Reflect.get(parsed, "type") !== "match") return null;
+
+    const match = rawMatchSchema(parsed);
+
+    if (match instanceof type.errors) throw new Error("Invalid ripgrep match output", { cause: match });
 
     const normalized = platform.paths.normalizeSearchPath(rawText(match.data.path));
-    const absolute = path.resolve(cwd, normalized);
+    const absolute = path.resolve(workspace, normalized);
     const firstMatchStart = match.data.submatches[STRING_START]?.start ?? STRING_START;
 
     return {
@@ -236,44 +222,40 @@ const parseGrepMatch = (line: string, cwd: string, workspace: string): SearchMat
 const isBlockedTarget = (state: CollectorState<unknown>, absolute: string): boolean => {
     const resolved = resolveRealPath(absolute);
 
-    return isAlwaysBlockedPath(absolute, state.workspace) || isAlwaysBlockedPath(resolved, state.realWorkspace);
+    return isAlwaysBlockedPath(absolute, state.workspace) || isAlwaysBlockedPath(resolved, state.workspace);
+};
+
+const addResult = <T>(state: CollectorState<T>, item: T): boolean => {
+    if (state.items.length >= state.limit) {
+        state.truncated = true;
+
+        return true;
+    }
+
+    state.items.push(item);
+
+    return false;
 };
 
 const collectGrepLine = (state: CollectorState<SearchMatch>, line: string): boolean => {
     if (line === EMPTY) return false;
 
-    const match = parseGrepMatch(line, state.cwd, state.workspace);
+    const match = parseGrepMatch(line, state.workspace);
 
     if (match === null) return false;
     if (isBlockedTarget(state, path.resolve(state.workspace, match.entry.path))) return false;
 
-    if (state.items.length >= state.limit) {
-        state.truncated = true;
-
-        return true;
-    }
-
-    state.items.push(match);
-
-    return false;
+    return addResult(state, match);
 };
 
 const collectGlobLine = (state: CollectorState<SearchEntry>, line: string): boolean => {
     if (line === EMPTY) return false;
 
-    const absolute = path.resolve(state.cwd, normalizePath(line));
+    const absolute = path.resolve(state.workspace, platform.paths.normalizeSearchPath(line));
 
     if (isBlockedTarget(state, absolute)) return false;
 
-    if (state.items.length >= state.limit) {
-        state.truncated = true;
-
-        return true;
-    }
-
-    state.items.push({ path: path.relative(state.workspace, absolute), type: "file" });
-
-    return false;
+    return addResult(state, { path: path.relative(state.workspace, absolute), type: "file" });
 };
 
 export {

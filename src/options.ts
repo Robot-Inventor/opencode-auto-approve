@@ -63,9 +63,6 @@ const resolveSandboxConfigDirectory = (): string => {
     return path.join(base, CONFIG_DIRECTORY_NAME);
 };
 
-const createInvalidConfigError = (configPath: string, reason: string): Error =>
-    new Error(`Invalid sandbox config in ${configPath}: ${reason}`);
-
 const loadSandboxOptions = (configDirectory: string): SandboxOptions => {
     const existingFiles = CONFIG_FILE_NAMES.map((name) => path.join(configDirectory, name)).filter(
         (file) => typeof fs.lstatSync(file, { throwIfNoEntry: false }) !== "undefined"
@@ -87,12 +84,14 @@ const loadSandboxOptions = (configDirectory: string): SandboxOptions => {
     if (typeof firstError !== "undefined") {
         const reason = `${printParseErrorCode(firstError.error)} at offset ${String(firstError.offset)}`;
 
-        throw createInvalidConfigError(configPath, reason);
+        throw new Error(`Invalid sandbox config in ${configPath}: ${reason}`);
     }
 
     const validated = sandboxOptionsSchema(parsed);
 
-    if (validated instanceof type.errors) throw createInvalidConfigError(configPath, validated.summary);
+    if (validated instanceof type.errors) {
+        throw new Error(`Invalid sandbox config in ${configPath}: ${validated.summary}`);
+    }
 
     return validated;
 };

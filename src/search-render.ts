@@ -18,15 +18,6 @@ const INVALID_GLOB_PREFIX = /^(?:rg: )?error parsing glob /u;
 const OS_ERROR_PATTERN = /\(os error (?<code>\d+)\)/u;
 const INVALID_REGEX_MESSAGES = ["regex parse error", "error parsing regex"] as const;
 
-interface RenderState {
-    budget: number;
-    bytes: number;
-    current: string;
-    lines: string[];
-    shown: number;
-    workspace: string;
-}
-
 const notice = (shown: number): string =>
     `(Results are truncated: showing first ${String(shown)} results. Consider using a more specific path or pattern.)`;
 
@@ -40,51 +31,41 @@ const matchNote = ({ submatches, text }: SearchMatch): string => {
     return ` (${shownCount} matches, showing the first)`;
 };
 
-const appendDisplayMatch = (state: RenderState, match: SearchMatch): boolean => {
-    const displayPath = path.resolve(state.workspace, match.entry.path);
-    const next = state.current === displayPath ? [] : [...(state.current ? [EMPTY] : []), `${displayPath}:`];
-
-    next.push(`  Line ${String(match.line)}${matchNote(match)}: ${match.text}`);
-
-    const size = next.reduce((total, line) => total + Buffer.byteLength(line) + NEXT_CHARACTER, STRING_START);
-
-    if (state.bytes + size > state.budget) return false;
-
-    state.bytes += size;
-    state.lines.push(...next);
-    state.current = displayPath;
-    state.shown += NEXT_CHARACTER;
-
-    return true;
-};
-
 const renderGrepMatches = (
     matches: SearchMatch[],
     truncated: boolean,
     workspace: string
 ): { content: string; truncated: boolean } => {
     const lines = matches.length === STRING_START ? ["No matches found"] : [`Found ${String(matches.length)} matches`];
-    const state: RenderState = {
-        budget: MAX_OUTPUT_BYTES - Buffer.byteLength(`\n\n${notice(matches.length)}`),
-        bytes: Buffer.byteLength(lines[STRING_START] ?? EMPTY),
-        current: EMPTY,
-        lines,
-        shown: STRING_START,
-        workspace
-    };
+    const budget = MAX_OUTPUT_BYTES - Buffer.byteLength(`\n\n${notice(matches.length)}`);
+    let bytes = Buffer.byteLength(lines[STRING_START] ?? EMPTY);
+    let current = EMPTY;
+    let shown = STRING_START;
 
     for (const match of matches) {
-        if (!appendDisplayMatch(state, match)) break;
+        const displayPath = path.resolve(workspace, match.entry.path);
+        const next = current === displayPath ? [] : [...(current ? [EMPTY] : []), `${displayPath}:`];
+
+        next.push(`  Line ${String(match.line)}${matchNote(match)}: ${match.text}`);
+
+        const size = Buffer.byteLength(`${next.join(NEWLINE)}${NEWLINE}`);
+
+        if (bytes + size > budget) break;
+
+        bytes += size;
+        lines.push(...next);
+        current = displayPath;
+        shown += NEXT_CHARACTER;
     }
 
-    const cut = truncated || state.shown < matches.length;
+    const cut = truncated || shown < matches.length;
 
     if (cut) {
-        state.lines.push(EMPTY, notice(state.shown));
+        lines.push(EMPTY, notice(shown));
     }
 
     return {
-        content: state.lines.join(NEWLINE),
+        content: lines.join(NEWLINE),
         truncated: cut
     };
 };

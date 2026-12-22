@@ -19,14 +19,13 @@ interface ReviewLog {
 
 const createReviewLog = (): ReviewLog => {
     const records = new Map<string, ReviewRecord>();
-    const keyOf = (sessionID: string, toolCallID: string): string => JSON.stringify([sessionID, toolCallID]);
 
     return {
         record: (sessionID, toolCallID, record): void => {
-            records.set(keyOf(sessionID, toolCallID), record);
+            records.set(JSON.stringify([sessionID, toolCallID]), record);
         },
         take: (sessionID, toolCallID): ReviewRecord | undefined => {
-            const key = keyOf(sessionID, toolCallID);
+            const key = JSON.stringify([sessionID, toolCallID]);
             const record = records.get(key);
 
             records.delete(key);

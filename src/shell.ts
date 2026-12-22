@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { readDirectoryEntries } from "./fs-utils";
 
 const WINDOWS_APPS_DIRECTORY = "windowsapps";
 const CACHED_RIPGREP_DIRECTORY = /^\d+\.\d+\.\d+(?:-[0-9a-f]{16})?$/u;
@@ -65,15 +66,14 @@ const quotePosixArgument = (value: string): string =>
 
 const findOnPath = (executable: string, skipPackagedApps = false): string | null => {
     const pathValue = process.env["PATH"] ?? process.env["Path"] ?? "";
-    const directories = pathValue
-        .split(path.delimiter)
-        .filter((directory) => directory !== "" && (!skipPackagedApps || !isPackagedAppPath(directory)));
 
-    const match = directories
-        .map((directory) => path.join(directory, executable))
-        .find((candidate) => isFile(candidate));
-
-    return match ?? null;
+    return (
+        pathValue
+            .split(path.delimiter)
+            .filter((directory) => directory !== "" && (!skipPackagedApps || !isPackagedAppPath(directory)))
+            .map((directory) => path.join(directory, executable))
+            .find((candidate) => isFile(candidate)) ?? null
+    );
 };
 
 const findExecutable = (file: string, extensionFallback?: string): string | null => {
@@ -88,22 +88,10 @@ const findExecutable = (file: string, extensionFallback?: string): string | null
     );
 };
 
-const readCachedEntries = (directory: string): fs.Dirent[] | null => {
-    try {
-        return fs.readdirSync(directory, { withFileTypes: true });
-    } catch {
-        return null;
-    }
-};
-
 const findCachedRipgrep = (executableName: string): string | null => {
     const cacheHome = process.env["XDG_CACHE_HOME"] ?? path.join(os.homedir(), ".cache");
     const root = path.join(cacheHome, "opencode", "bin", "ripgrep");
-    const entries = readCachedEntries(root);
-
-    if (entries === null) return null;
-
-    const candidates = entries
+    const candidates = readDirectoryEntries(root)
         .filter((entry) => entry.isDirectory() && CACHED_RIPGREP_DIRECTORY.test(entry.name))
         .flatMap((entry) => {
             const candidate = path.join(root, entry.name, executableName);

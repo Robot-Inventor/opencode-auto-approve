@@ -16,17 +16,14 @@ interface CommandResult {
     truncated: boolean;
 }
 
-interface HostCommandOptions {
+interface StartHostCommandOptions {
     args: string[];
     cwd: string;
     env: NodeJS.ProcessEnv;
-    shell: string;
-    windowsVerbatimArguments: boolean;
-}
-
-interface StartHostCommandOptions extends HostCommandOptions {
     outputPath: string;
+    shell: string;
     signal?: AbortSignal | null;
+    windowsVerbatimArguments: boolean;
 }
 
 interface HostCommandHandle {
@@ -57,44 +54,30 @@ const CANCELLED_RESULT = {
 
 const toError = (error: unknown): Error => (error instanceof Error ? error : new Error(String(error)));
 
+const tryKill = (pid: number, signal: NodeJS.Signals): boolean => {
+    try {
+        process.kill(pid, signal);
+
+        return true;
+    } catch {
+        return false;
+    }
+};
+
 const killProcessTree = (pid?: number): void => {
     if (typeof pid === "undefined") return;
 
-    if (process.platform !== "win32") {
-        try {
-            process.kill(-pid, "SIGKILL");
-        } catch {
-            try {
-                process.kill(pid, "SIGKILL");
-            } catch {
-                return;
-            }
-        }
+    if (process.platform === "win32") {
+        spawnSync(TASKKILL_EXECUTABLE, ["/pid", String(pid), "/t", "/f"], {
+            stdio: "ignore",
+            windowsHide: true
+        });
 
         return;
     }
 
-    spawnSync(TASKKILL_EXECUTABLE, ["/pid", String(pid), "/t", "/f"], {
-        stdio: "ignore",
-        windowsHide: true
-    });
-};
-
-const spawnCommand = (options: StartHostCommandOptions, writer: CommandOutputWriter): ChildProcess => {
-    try {
-        return spawn(options.shell, options.args, {
-            cwd: options.cwd,
-            detached: process.platform !== "win32",
-            env: options.env,
-            stdio: ["ignore", "pipe", "pipe"],
-            windowsHide: true,
-            windowsVerbatimArguments: options.windowsVerbatimArguments
-        });
-    } catch (error) {
-        writer.close();
-        removeCommandOutput(options.outputPath);
-
-        throw error;
+    if (!tryKill(-pid, "SIGKILL")) {
+        tryKill(pid, "SIGKILL");
     }
 };
 
@@ -103,6 +86,11 @@ const detachSignal = (state: CommandState): void => {
 
     state.signal.removeEventListener("abort", state.abortListener);
     state.abortListener = null;
+};
+
+const settle = (state: CommandState): void => {
+    state.settled = true;
+    detachSignal(state);
 };
 
 const noop = (): void => {
@@ -129,8 +117,7 @@ const createCommandResult = (input: {
         const fail = (error: unknown, killChild: boolean): void => {
             if (state.settled) return;
 
-            state.settled = true;
-            detachSignal(state);
+            settle(state);
 
             try {
                 writer.close();
@@ -164,8 +151,7 @@ const createCommandResult = (input: {
         child.on("close", (exitCode, exitSignal) => {
             if (state.settled) return;
 
-            state.settled = true;
-            detachSignal(state);
+            settle(state);
 
             try {
                 writer.close();
@@ -186,11 +172,30 @@ const createCommandResult = (input: {
         });
     });
 
+const spawnCommand = (options: StartHostCommandOptions, writer: CommandOutputWriter): ChildProcess => {
+    try {
+        return spawn(options.shell, options.args, {
+            cwd: options.cwd,
+            detached: process.platform !== "win32",
+            env: options.env,
+            stdio: ["ignore", "pipe", "pipe"],
+            windowsHide: true,
+            windowsVerbatimArguments: options.windowsVerbatimArguments
+        });
+    } catch (error) {
+        writer.close();
+        removeCommandOutput(options.outputPath);
+
+        throw error;
+    }
+};
+
 const startHostCommand = (options: StartHostCommandOptions): HostCommandHandle => {
     if (options.signal?.aborted) return cancelledHandle(options.outputPath);
 
     const writer = openCommandOutput(options.outputPath);
     const child = spawnCommand(options, writer);
+
     const state: CommandState = {
         abortListener: null,
         cancelled: false,
@@ -213,10 +218,6 @@ const startHostCommand = (options: StartHostCommandOptions): HostCommandHandle =
         killProcessTree(child.pid);
     };
 
-    const detach = (): void => {
-        detachSignal(state);
-    };
-
     if (typeof options.signal !== "undefined" && options.signal !== null) {
         const abortListener = (): void => {
             if (state.settled) return;
@@ -230,7 +231,9 @@ const startHostCommand = (options: StartHostCommandOptions): HostCommandHandle =
     }
 
     return {
-        detachSignal: detach,
+        detachSignal: (): void => {
+            detachSignal(state);
+        },
         kill,
         outputPath: options.outputPath,
         pid: child.pid ?? null,

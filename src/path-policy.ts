@@ -1,10 +1,7 @@
 import {
-    credentialDeniedHomePaths,
-    credentialReadonlyHomePaths,
     findHardLinkedHomeCredentialPaths,
     isAlwaysBlockedPath,
     isProtectedConfigPath,
-    protectedHomeDirectories,
     scanWorkspaceRestrictions
 } from "./sensitive-paths";
 import { isPathWithin, resolveRealPath } from "./path-utils";
@@ -37,27 +34,25 @@ const uniquePaths = (paths: readonly string[]): string[] => {
     const seen = new Set<string>();
 
     return paths
-        .filter((value) => value !== "")
         .flatMap((value) => {
+            if (value === "") return [];
+
             const absolute = path.resolve(value);
 
             return [absolute, resolveRealPath(absolute)];
         })
         .filter((candidate) => {
             const key = toKey(candidate);
-
-            if (seen.has(key)) return false;
+            const isNew = !seen.has(key);
 
             seen.add(key);
 
-            return true;
+            return isNew;
         });
 };
 
 const existingPaths = (paths: readonly string[]): string[] =>
     uniquePaths(paths.filter((value) => fs.existsSync(value)));
-
-const readOnlySystemPaths = (): string[] => existingPaths(platform.paths.readOnlySystemPaths());
 
 const isPathWriteProtected = (policy: SandboxPathPolicy, target: string): boolean =>
     policy.writeProtectedPaths.some((protectedPath) => isPathWithin(protectedPath, target));
@@ -75,7 +70,11 @@ const createSandboxPathPolicy = (
     const workspace = path.resolve(workspaceInput);
     const realWorkspace = resolveRealPath(workspace);
     const workspaceRestrictions = scanWorkspaceRestrictions(realWorkspace);
-    const protectedPaths = uniquePaths([...protectedHomeDirectories(), ...workspaceRestrictions.protectedPaths]);
+    const protectedPaths = uniquePaths([
+        ...platform.paths.protectedHomeDirectories(),
+        ...workspaceRestrictions.protectedPaths
+    ]);
+
     const writeProtectedPaths = uniquePaths([configDirectory, ...protectedPaths]);
     const fixedRestricted = (value: string): boolean =>
         isAlwaysBlockedPath(value, realWorkspace) || isProtectedConfigPath(value, realWorkspace);
@@ -90,17 +89,17 @@ const createSandboxPathPolicy = (
 
     const readonlyPaths = uniquePaths([
         ...existingPaths([os.homedir()]),
-        ...readOnlySystemPaths(),
+        ...existingPaths(platform.paths.readOnlySystemPaths()),
         ...writeProtectedPaths,
-        ...credentialReadonlyHomePaths(),
+        ...platform.paths.credentialReadonlyHomePaths(),
         ...workspaceRestrictions.readonlyPaths,
         ...options.readonlyPaths.map((value) => path.resolve(workspace, value))
     ]);
 
-    const writableKeys = new Set(readwritePaths.map((value) => toKey(value)));
+    const writableKeys = new Set(readwritePaths.map(toKey));
     const deniedPaths = uniquePaths([
         runtimeDirectory,
-        ...credentialDeniedHomePaths(),
+        ...platform.paths.credentialDeniedHomePaths(),
         ...workspaceRestrictions.deniedPaths
     ]);
 
@@ -117,7 +116,7 @@ const createSandboxPathPolicy = (
 };
 
 const appendMissingPaths = (basePaths: readonly string[], additions: readonly string[]): string[] => {
-    const seen = new Set(basePaths.map((value) => toKey(value)));
+    const seen = new Set(basePaths.map(toKey));
     const result = [...basePaths];
 
     for (const addition of additions) {
@@ -163,14 +162,12 @@ const isPathAllowed = (policy: SandboxPathPolicy, target: string, access: PathAc
     if (isPathDenied(policy, target)) return false;
     if (access === "write" && isPathWriteProtected(policy, target)) return false;
 
-    const matches = [
+    const [best] = [
         ...policy.readwritePaths.map((allowed) => [allowed, true] as const),
         ...policy.readonlyPaths.map((allowed) => [allowed, false] as const)
     ]
         .filter(([allowed]) => isPathWithin(allowed, target))
         .sort((left, right) => path.resolve(right[0]).length - path.resolve(left[0]).length);
-
-    const [best] = matches;
 
     return typeof best !== "undefined" && (access === "read" || best[1]);
 };
