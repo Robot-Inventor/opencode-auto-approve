@@ -31,36 +31,33 @@ const resolveRequestedPath = (value: string, workspace: string): string => {
     return path.resolve(workspace, expanded);
 };
 
-const uniquePaths = (paths: string[]): string[] => {
+const toKey = (value: string): string => platform.paths.pathKey(value);
+
+const uniquePaths = (paths: readonly string[]): string[] => {
     const seen = new Set<string>();
-    const result: string[] = [];
 
-    const addPath = (value: string): void => {
-        const key = platform.paths.pathKey(value);
-
-        if (!seen.has(key)) {
-            seen.add(key);
-            result.push(value);
-        }
-    };
-
-    for (const value of paths) {
-        if (value !== "") {
+    return paths
+        .filter((value) => value !== "")
+        .flatMap((value) => {
             const absolute = path.resolve(value);
 
-            addPath(absolute);
-            addPath(resolveRealPath(absolute));
-        }
-    }
+            return [absolute, resolveRealPath(absolute)];
+        })
+        .filter((candidate) => {
+            const key = toKey(candidate);
 
-    return result;
+            if (seen.has(key)) return false;
+
+            seen.add(key);
+
+            return true;
+        });
 };
 
-const existingPaths = (paths: string[]): string[] => uniquePaths(paths.filter((value) => fs.existsSync(value)));
+const existingPaths = (paths: readonly string[]): string[] =>
+    uniquePaths(paths.filter((value) => fs.existsSync(value)));
 
 const readOnlySystemPaths = (): string[] => existingPaths(platform.paths.readOnlySystemPaths());
-
-const toKey = (value: string): string => platform.paths.pathKey(value);
 
 const isPathWriteProtected = (policy: SandboxPathPolicy, target: string): boolean =>
     policy.writeProtectedPaths.some((protectedPath) => isPathWithin(protectedPath, target));
@@ -73,9 +70,8 @@ interface SandboxPathPolicyDirectories {
 const createSandboxPathPolicy = (
     workspaceInput: string,
     options: SandboxOptions,
-    directories: SandboxPathPolicyDirectories
+    { configDirectory, runtimeDirectory }: SandboxPathPolicyDirectories
 ): SandboxPathPolicy => {
-    const { configDirectory, runtimeDirectory } = directories;
     const workspace = path.resolve(workspaceInput);
     const realWorkspace = resolveRealPath(workspace);
     const workspaceRestrictions = scanWorkspaceRestrictions(realWorkspace);
@@ -138,8 +134,7 @@ const appendMissingPaths = (basePaths: readonly string[], additions: readonly st
 };
 
 const refreshSandboxPathPolicy = (policy: SandboxPathPolicy, workspaceInput: string): SandboxPathPolicy => {
-    const realWorkspace = resolveRealPath(path.resolve(workspaceInput));
-    const restrictions = scanWorkspaceRestrictions(realWorkspace);
+    const restrictions = scanWorkspaceRestrictions(resolveRealPath(path.resolve(workspaceInput)));
 
     return {
         deniedPaths: appendMissingPaths(policy.deniedPaths, restrictions.deniedPaths),
@@ -164,38 +159,20 @@ const isPathDenied = (policy: SandboxPathPolicy, target: string): boolean =>
 const hasAllowedPathWithin = (policy: SandboxPathPolicy, target: string): boolean =>
     [...policy.readwritePaths, ...policy.readonlyPaths].some((allowed) => isPathWithin(target, allowed));
 
-interface PathMatch {
-    length: number;
-    writable: boolean;
-}
-
 const isPathAllowed = (policy: SandboxPathPolicy, target: string, access: PathAccess): boolean => {
     if (isPathDenied(policy, target)) return false;
     if (access === "write" && isPathWriteProtected(policy, target)) return false;
 
-    const candidates: PathMatch[] = [
-        ...policy.readwritePaths
-            .filter((allowed) => isPathWithin(allowed, target))
-            .map((allowed) => ({ length: path.resolve(allowed).length, writable: true })),
-        ...policy.readonlyPaths
-            .filter((allowed) => isPathWithin(allowed, target))
-            .map((allowed) => ({ length: path.resolve(allowed).length, writable: false }))
-    ];
+    const matches = [
+        ...policy.readwritePaths.map((allowed) => [allowed, true] as const),
+        ...policy.readonlyPaths.map((allowed) => [allowed, false] as const)
+    ]
+        .filter(([allowed]) => isPathWithin(allowed, target))
+        .sort((left, right) => path.resolve(right[0]).length - path.resolve(left[0]).length);
 
-    let match: PathMatch | null = null;
+    const [best] = matches;
 
-    for (const candidate of candidates) {
-        const moreSpecific = match === null || candidate.length > match.length;
-        const sameSpecificityWritable = match !== null && candidate.length === match.length && candidate.writable;
-
-        if (moreSpecific || sameSpecificityWritable) {
-            match = candidate;
-        }
-    }
-
-    if (match === null) return false;
-
-    return access === "read" || match.writable;
+    return typeof best !== "undefined" && (access === "read" || best[1]);
 };
 
 export {

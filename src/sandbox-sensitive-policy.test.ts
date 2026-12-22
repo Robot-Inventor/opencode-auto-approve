@@ -1,5 +1,4 @@
 import { describe, expect, test } from "vitest";
-import { MXC_CONFIG_ENV } from "./mxc";
 import { createEvent } from "./sandbox-test-helpers";
 import { createMxcRuntime } from "./sandbox";
 import fs from "node:fs";
@@ -7,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { type } from "arktype";
 
+const MXC_CONFIG_ENV = "OPENCODE_AUTO_APPROVE_MXC_CONFIG";
 const supportedPlatform = process.platform === "win32" || process.platform === "linux" ? test : test.skip;
 const jsonSchema = type("string.json.parse");
 const mxcConfigSchema = type({

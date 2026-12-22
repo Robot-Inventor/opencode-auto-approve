@@ -5,35 +5,12 @@ import type { ToolResponse } from "./unsandboxed-background";
 type ContextErrorDetail = "compacted" | "invalid_context" | "missing_target" | "unavailable";
 
 type ReviewFailure =
-    | {
-          body: string;
-          reason: "http_error";
-          status: number;
-      }
-    | {
-          body: string;
-          reason: "invalid_json" | "model_mismatch" | "schema_mismatch";
-      }
-    | {
-          reason: "network_error" | "timeout";
-      }
-    | {
-          detail: ContextErrorDetail;
-          reason: "context_error";
-      };
+    | { body: string; reason: "http_error"; status: number }
+    | { body: string; reason: "invalid_json" | "model_mismatch" | "schema_mismatch" }
+    | { reason: "network_error" | "timeout" }
+    | { detail: ContextErrorDetail; reason: "context_error" };
 
-interface ReviewSuccessRecord {
-    decision: Decision;
-    ok: true;
-    response: unknown;
-}
-
-interface ReviewFailureRecord {
-    failure: ReviewFailure;
-    ok: false;
-}
-
-type ReviewRecord = ReviewFailureRecord | ReviewSuccessRecord;
+type ReviewRecord = { decision: Decision; ok: true; response: unknown } | { failure: ReviewFailure; ok: false };
 
 interface ReviewLog {
     record(sessionID: string, toolCallID: string, record: ReviewRecord): void;
@@ -82,10 +59,7 @@ const attachReviewToError = (error: unknown, review: ReviewRecord | undefined): 
         return new ToolError({
             error: error.error,
             message: error.message,
-            metadata: {
-                ...error.metadata,
-                ...metadata
-            }
+            metadata: { ...error.metadata, ...metadata }
         });
     }
 

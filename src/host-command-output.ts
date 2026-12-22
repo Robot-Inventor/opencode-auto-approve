@@ -3,19 +3,10 @@ import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 
-const MILLISECONDS_PER_SECOND = 1000;
-const SECONDS_PER_MINUTE = 60;
-const MINUTES_PER_HOUR = 60;
-const HOURS_PER_DAY = 24;
-const DAYS_PER_WEEK = 7;
-const COMMAND_OUTPUT_RETENTION_MS =
-    DAYS_PER_WEEK * HOURS_PER_DAY * MINUTES_PER_HOUR * SECONDS_PER_MINUTE * MILLISECONDS_PER_SECOND;
-
-const COMMAND_OUTPUT_CLEANUP_INTERVAL_MS = MINUTES_PER_HOUR * SECONDS_PER_MINUTE * MILLISECONDS_PER_SECOND;
+const COMMAND_OUTPUT_RETENTION_MS = 604_800_000;
+const COMMAND_OUTPUT_CLEANUP_INTERVAL_MS = 3_600_000;
 const OUTPUT_FILE_MODE = 0o600;
 const DIRECTORY_MODE = 0o700;
-const DATA_DIRECTORY = "opencode";
-const SHELL_DIRECTORY = "shell";
 const OUTPUT_FILE_SUFFIX = "-unsandboxed.out";
 const OUTPUT_FILE_PATTERN = /^sh_[0-9a-f]{12}.*-unsandboxed\.out$/u;
 
@@ -32,10 +23,10 @@ const resolveDataDirectory = (): string => {
     const fallback = home ? path.join(home, ".local", "share") : os.tmpdir();
     const base = typeof configured === "string" && configured !== "" ? configured : fallback;
 
-    return path.join(base, DATA_DIRECTORY);
+    return path.join(base, "opencode");
 };
 
-const resolveShellRoot = (): string => path.join(resolveDataDirectory(), SHELL_DIRECTORY);
+const resolveShellRoot = (): string => path.join(resolveDataDirectory(), "shell");
 
 const removeCommandOutput = (outputPath: string): void => {
     try {
@@ -74,18 +65,14 @@ const openCommandOutput = (outputPath: string): CommandOutputWriter => {
 
     activeOutputPaths.add(outputPath);
 
-    const write = (chunk: Buffer): void => {
-        fs.writeSync(fd, chunk);
-    };
-
-    const close = (): void => {
-        activeOutputPaths.delete(outputPath);
-        fs.closeSync(fd);
-    };
-
     return {
-        close,
-        write
+        close: (): void => {
+            activeOutputPaths.delete(outputPath);
+            fs.closeSync(fd);
+        },
+        write: (chunk: Buffer): void => {
+            fs.writeSync(fd, chunk);
+        }
     };
 };
 
@@ -97,34 +84,30 @@ const readDirectoryEntries = (directory: string): fs.Dirent[] | null => {
     }
 };
 
-const removeStaleFile = (file: string, cutoffMs: number): void => {
-    try {
-        if (fs.statSync(file).mtimeMs < cutoffMs) {
-            removeCommandOutput(file);
-        }
-    } catch {
-        // Files may disappear between listing and inspection.
-    }
-};
-
 const removeStaleProjectOutputs = (directory: string, cutoffMs: number): void => {
     const entries = readDirectoryEntries(directory);
 
     if (entries === null) return;
 
-    for (const entry of entries) {
-        if (entry.isFile() && OUTPUT_FILE_PATTERN.test(entry.name)) {
-            const file = path.join(directory, entry.name);
+    const files = entries
+        .filter((entry) => entry.isFile() && OUTPUT_FILE_PATTERN.test(entry.name))
+        .map((entry) => path.join(directory, entry.name))
+        .filter((file) => !activeOutputPaths.has(file));
 
-            if (!activeOutputPaths.has(file)) {
-                removeStaleFile(file, cutoffMs);
+    for (const file of files) {
+        try {
+            if (fs.statSync(file).mtimeMs < cutoffMs) {
+                removeCommandOutput(file);
             }
+        } catch {
+            // Files may disappear between listing and inspection.
         }
     }
 };
 
 const cleanupStaleCommandOutputs = (now: number = Date.now()): void => {
-    const projects = readDirectoryEntries(resolveShellRoot());
+    const root = resolveShellRoot();
+    const projects = readDirectoryEntries(root);
 
     if (projects === null) return;
 
@@ -132,7 +115,7 @@ const cleanupStaleCommandOutputs = (now: number = Date.now()): void => {
 
     for (const project of projects) {
         if (project.isDirectory()) {
-            removeStaleProjectOutputs(path.join(resolveShellRoot(), project.name), cutoffMs);
+            removeStaleProjectOutputs(path.join(root, project.name), cutoffMs);
         }
     }
 };

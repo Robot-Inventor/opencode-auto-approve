@@ -13,19 +13,20 @@ import {
     createShellOutput,
     removeCommandOutput
 } from "./host-command-output";
-import { DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, NO_TIMEOUT_MS, parseInput, resolveTimeout } from "./unsandboxed-input";
 import { type ReviewLog, attachReviewToError, withReviewMetadata } from "./review-log";
 import type { Context } from "@opencode/plugin/promise/plugin";
+import type { ToolContext } from "@opencode/plugin/promise/tool";
 import path from "node:path";
 import { requestPermission } from "./unsandboxed-permission";
 import { shellInvocation } from "./shell";
+import { type } from "arktype";
+
+const DEFAULT_TIMEOUT_MS = 120_000;
+const MAX_TIMEOUT_MS = 600_000;
+const NO_TIMEOUT_MS = 0;
 
 const TOOL_DESCRIPTION =
     "Execute a shell command directly on the host outside the sandbox. First try running the command with the sandboxed `shell` tool; use this tool only when the command cannot run inside the sandbox. The user must approve the request. You must provide a `reason` that explains both why the command is needed and what the command does in plain language; it is shown to the user when approval is required. Commands still running after their timeout move to the background. Background commands return immediately, and you will be notified when they complete.";
-
-const TOOL_OPTIONS = {
-    codemode: false
-} as const;
 
 const TOOL_INPUT_SCHEMA = {
     additionalProperties: false,
@@ -58,19 +59,13 @@ const TOOL_INPUT_SCHEMA = {
     type: "object"
 } as const;
 
-interface StartCommandInput {
-    background: boolean;
-    command: string;
-    cwd: string;
-    projectID: string;
-    sessionID: string;
-    signal: AbortSignal;
-}
-
-interface StartedCommand {
-    handle: HostCommandHandle;
-    shellID: string;
-}
+const inputSchema = type({
+    background: type("boolean").default(false),
+    command: "string",
+    reason: type("string.trim").to("string > 0"),
+    timeout: type("number.integer >= 0 | null").default(null),
+    workdir: type("string | null").default(null)
+});
 
 interface CommandRunInput {
     backgroundOnTimeout: boolean;
@@ -82,17 +77,27 @@ interface CommandRunInput {
     watchInput: BackgroundWatchInput;
 }
 
-const startUnsandboxedCommand = (input: StartCommandInput, shell: string): StartedCommand => {
+const resolveTimeout = (timeout: number | null, background: boolean): number => {
+    if (timeout === null || timeout === NO_TIMEOUT_MS) return background ? NO_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
+
+    return Math.min(timeout, MAX_TIMEOUT_MS);
+};
+
+const startUnsandboxedCommand = (
+    ctx: Context,
+    context: ToolContext,
+    input: { background: boolean; command: string; cwd: string; shell: string }
+): { handle: HostCommandHandle; shellID: string } => {
     const env: NodeJS.ProcessEnv = {
         ...process.env,
         AGENT: "1",
         AI_AGENT: process.env["AI_AGENT"] ?? "opencode",
         OPENCODE: "1",
-        OPENCODE_SESSION_ID: input.sessionID
+        OPENCODE_SESSION_ID: context.sessionID
     };
 
-    const invocation = shellInvocation(shell, input.command);
-    const { outputPath, shellID } = createShellOutput(input.projectID);
+    const invocation = shellInvocation(input.shell, input.command);
+    const { outputPath, shellID } = createShellOutput(ctx.location.project.id);
 
     try {
         const handle = startHostCommand({
@@ -100,8 +105,8 @@ const startUnsandboxedCommand = (input: StartCommandInput, shell: string): Start
             cwd: input.cwd,
             env,
             outputPath,
-            shell,
-            signal: input.background ? null : input.signal,
+            shell: input.shell,
+            signal: input.background ? null : context.signal,
             windowsVerbatimArguments: invocation.windowsVerbatimArguments
         });
 
@@ -154,19 +159,18 @@ const runInForeground = async (input: CommandRunInput): Promise<ToolResponse> =>
     };
 
     try {
-        const timeoutOutcome =
+        const resultPromise = input.handle.result.then((result) => ({ result, type: "result" as const }));
+        const outcome =
             input.timeoutMs > NO_TIMEOUT_MS
-                ? new Promise<"timeout">((resolve) => {
-                      timeout.timer = setTimeout(() => {
-                          resolve("timeout");
-                      }, input.timeoutMs);
-                  })
-                : null;
-
-        const outcome = await Promise.race([
-            input.handle.result.then((result) => ({ result, type: "result" as const })),
-            ...(timeoutOutcome === null ? [] : [timeoutOutcome.then(() => ({ type: "timeout" as const }))])
-        ]);
+                ? await Promise.race([
+                      resultPromise,
+                      new Promise<{ type: "timeout" }>((resolve) => {
+                          timeout.timer = setTimeout(() => {
+                              resolve({ type: "timeout" });
+                          }, input.timeoutMs);
+                      })
+                  ])
+                : await resultPromise;
 
         if (timeout.timer !== null) {
             clearTimeout(timeout.timer);
@@ -190,19 +194,6 @@ const runInForeground = async (input: CommandRunInput): Promise<ToolResponse> =>
     }
 };
 
-const startOutputCleanup = (): (() => void) => {
-    const timer = setInterval(() => {
-        cleanupStaleCommandOutputs();
-    }, COMMAND_OUTPUT_CLEANUP_INTERVAL_MS);
-
-    timer.unref();
-    cleanupStaleCommandOutputs();
-
-    return (): void => {
-        clearInterval(timer);
-    };
-};
-
 const registerUnsandboxedShell = async (
     ctx: Context,
     resolveShell: () => string,
@@ -215,7 +206,7 @@ const registerUnsandboxedShell = async (
         editor.add({
             description: TOOL_DESCRIPTION,
             execute: async (input, context) => {
-                const parsed = parseInput(input);
+                const parsed = inputSchema.assert(input);
                 const cwd = path.resolve(workspace, parsed.workdir ?? ".");
                 const timeoutMs = resolveTimeout(parsed.timeout, parsed.background);
 
@@ -226,10 +217,8 @@ const registerUnsandboxedShell = async (
                 const shell = resolveShell();
 
                 try {
-                    await requestPermission({
+                    await requestPermission(ctx, context, {
                         command: parsed.command,
-                        context,
-                        ctx,
                         cwd,
                         reason: parsed.reason,
                         shell,
@@ -243,17 +232,12 @@ const registerUnsandboxedShell = async (
                         );
                     }
 
-                    const started = startUnsandboxedCommand(
-                        {
-                            background: parsed.background,
-                            command: parsed.command,
-                            cwd,
-                            projectID: ctx.location.project.id,
-                            sessionID: context.sessionID,
-                            signal: context.signal
-                        },
+                    const started = startUnsandboxedCommand(ctx, context, {
+                        background: parsed.background,
+                        command: parsed.command,
+                        cwd,
                         shell
-                    );
+                    });
 
                     const watchInput: BackgroundWatchInput = {
                         command: parsed.command,
@@ -281,15 +265,22 @@ const registerUnsandboxedShell = async (
             },
             input: TOOL_INPUT_SCHEMA,
             name: "shell_unsandboxed",
-            options: TOOL_OPTIONS
+            options: {
+                codemode: false
+            } as const
         });
     });
 
-    const stopOutputCleanup = startOutputCleanup();
+    const timer = setInterval(() => {
+        cleanupStaleCommandOutputs();
+    }, COMMAND_OUTPUT_CLEANUP_INTERVAL_MS);
+
+    timer.unref();
+    cleanupStaleCommandOutputs();
 
     return {
         dispose: async (): Promise<void> => {
-            stopOutputCleanup();
+            clearInterval(timer);
             background.dispose();
             await registration.dispose();
         }

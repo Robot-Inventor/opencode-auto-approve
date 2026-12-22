@@ -16,46 +16,31 @@ interface AutoApproveRuntime {
     timeoutMs?: number;
 }
 
-interface PermissionActionDetails {
+type ReviewRuntime = Required<Pick<AutoApproveRuntime, "apiKey" | "fetchImpl" | "timeoutMs">> & {
+    hostEnvironment: { home: string; os: string };
+};
+
+interface ActionDetails {
     command: string;
     shell: string;
     workdir: string;
     workspace: string;
 }
 
-interface AutoApproveDependencies {
-    apiKey: string;
-    fetchImpl: JevFetch;
-    timeoutMs: number;
-    hostEnvironment: {
-        home: string;
-        os: string;
-    };
-}
-
-interface RunReviewInput {
-    context: Context;
-    dependencies: AutoApproveDependencies;
-    details: PermissionActionDetails;
-    sessionID: string;
-    source: NonNullable<PermissionEvaluation["source"]>;
-}
-
 const SHELL_UNSANDBOXED_ACTION = "shell_unsandboxed";
 const SINGLE_RESOURCE_COUNT = 1;
+const ESCALATION_DENIAL_MESSAGE =
+    "The command was rejected by an automated review because its safety and authorization could not be confirmed.";
 
-const isNonEmptyString = (value: unknown): value is string => typeof value === "string" && value !== "";
-
-const isAbsolutePath = (value: unknown): value is string => isNonEmptyString(value) && path.isAbsolute(value);
-
-const readPermissionActionDetails = (metadata: Record<string, unknown> | undefined): PermissionActionDetails | null => {
+const readPermissionActionDetails = (metadata: Record<string, unknown> | undefined): ActionDetails | null => {
     if (typeof metadata === "undefined") return null;
 
     const { command, shell, workdir, workspace } = metadata;
 
     if (typeof command !== "string") return null;
-    if (!isNonEmptyString(shell)) return null;
-    if (!isAbsolutePath(workdir) || !isAbsolutePath(workspace)) return null;
+    if (typeof shell !== "string" || shell === "") return null;
+    if (typeof workdir !== "string" || !path.isAbsolute(workdir)) return null;
+    if (typeof workspace !== "string" || !path.isAbsolute(workspace)) return null;
 
     return {
         command,
@@ -81,10 +66,7 @@ const loadReviewMessages = async (
     const session = await context.session.get({ sessionID: ancestorID });
 
     if (session.fork || session.revert) return null;
-
-    if (session.parentID) {
-        return loadReviewMessages(context, sessionID, session.parentID);
-    }
+    if (session.parentID) return loadReviewMessages(context, sessionID, session.parentID);
 
     const messages = await context.session.context({ sessionID });
 
@@ -98,47 +80,54 @@ const loadReviewMessages = async (
     };
 };
 
-const runReview = ({ context, dependencies, details, sessionID, source }: RunReviewInput): Promise<JevReviewResult> =>
-    loadReviewMessages(context, sessionID)
-        .then(
-            (history) => {
-                if (history === null) return contextFailure("invalid_context");
+const runReview = async (
+    context: Context,
+    dependencies: ReviewRuntime,
+    request: { details: ActionDetails; sessionID: string; source: NonNullable<PermissionEvaluation["source"]> }
+): Promise<JevReviewResult> => {
+    const { details, sessionID, source } = request;
+    const history = await loadReviewMessages(context, sessionID).then(
+        (value) => value,
+        () => "unavailable" as const
+    );
 
-                const built = buildReviewEvidence({
-                    command: details.command,
-                    cwd: details.workdir,
-                    home: dependencies.hostEnvironment.home,
-                    ...history,
-                    os: dependencies.hostEnvironment.os,
-                    shell: details.shell,
-                    target: {
-                        messageID: source.messageID,
-                        toolCallID: source.id
-                    },
-                    workspace: details.workspace
-                });
+    if (history === "unavailable") return contextFailure("unavailable");
 
-                if (!built.ok) return contextFailure(built.reason);
+    try {
+        if (history === null) return contextFailure("invalid_context");
 
-                if (!built.evidence.humanMessages.some(({ text }) => text.trim())) {
-                    return contextFailure("invalid_context");
-                }
-
-                return requestJevReview(
-                    {
-                        evidence: built.evidence,
-                        trustedPolicy: TRUSTED_POLICY
-                    },
-                    {
-                        apiKey: dependencies.apiKey,
-                        fetchImpl: dependencies.fetchImpl,
-                        timeoutMs: dependencies.timeoutMs
-                    }
-                );
+        const built = buildReviewEvidence({
+            command: details.command,
+            cwd: details.workdir,
+            home: dependencies.hostEnvironment.home,
+            ...history,
+            os: dependencies.hostEnvironment.os,
+            shell: details.shell,
+            target: {
+                messageID: source.messageID,
+                toolCallID: source.id
             },
-            () => contextFailure("unavailable")
-        )
-        .catch(() => contextFailure("invalid_context"));
+            workspace: details.workspace
+        });
+
+        if (!built.ok) return contextFailure(built.reason);
+        if (!built.evidence.humanMessages.some(({ text }) => text.trim())) return contextFailure("invalid_context");
+
+        return await requestJevReview(
+            {
+                evidence: built.evidence,
+                trustedPolicy: TRUSTED_POLICY
+            },
+            {
+                apiKey: dependencies.apiKey,
+                fetchImpl: dependencies.fetchImpl,
+                timeoutMs: dependencies.timeoutMs
+            }
+        );
+    } catch {
+        return contextFailure("invalid_context");
+    }
+};
 
 const buildDenialMessage = (answers: Answers): string => {
     const reasons: string[] = [];
@@ -154,9 +143,6 @@ const buildDenialMessage = (answers: Answers): string => {
     return `The command was rejected by an automated review because ${reasons.join(" and ")}.`;
 };
 
-const ESCALATION_DENIAL_MESSAGE =
-    "The command was rejected by an automated review because its safety and authorization could not be confirmed.";
-
 const applyDecision = (event: PermissionEvaluation, answers: Answers, decision: Decision): void => {
     if (decision === "allow") {
         event.effect = "allow";
@@ -164,6 +150,11 @@ const applyDecision = (event: PermissionEvaluation, answers: Answers, decision: 
         event.effect = "deny";
         event.message = buildDenialMessage(answers);
     }
+};
+
+const denyEscalation = (event: PermissionEvaluation): void => {
+    event.effect = "deny";
+    event.message = ESCALATION_DENIAL_MESSAGE;
 };
 
 const registerAutoApprove = async (
@@ -180,14 +171,14 @@ const registerAutoApprove = async (
         os: `${os.type()} ${os.release()}`
     } as const;
 
-    const dependencies: AutoApproveDependencies = {
+    const dependencies: ReviewRuntime = {
         apiKey,
         fetchImpl,
         hostEnvironment,
         timeoutMs
     };
 
-    const evaluate = (event: PermissionEvaluation): Promise<void> | void => {
+    const evaluate = async (event: PermissionEvaluation): Promise<void> => {
         if (event.action !== SHELL_UNSANDBOXED_ACTION) return;
         if (event.effect !== "ask") return;
         if (apiKey === "") return;
@@ -201,44 +192,38 @@ const registerAutoApprove = async (
 
         if (typeof source === "undefined") return;
 
-        return runReview({
-            context: ctx,
-            dependencies,
+        const review = await runReview(ctx, dependencies, {
             details,
             sessionID: event.sessionID,
             source
-        })
-            .then((review) => {
-                if (review.ok) {
-                    const decision = decide(review.answers);
+        });
 
-                    reviewLog.record(event.sessionID, source.id, {
-                        decision,
-                        ok: true,
-                        response: review.response
-                    });
+        if (!review.ok) {
+            reviewLog.record(event.sessionID, source.id, {
+                failure: review.failure,
+                ok: false
+            });
 
-                    if (decision === "escalate" && onEscalate === "deny") {
-                        event.effect = "deny";
-                        event.message = ESCALATION_DENIAL_MESSAGE;
-                    } else {
-                        applyDecision(event, review.answers, decision);
-                    }
+            if (onEscalate === "deny") {
+                denyEscalation(event);
+            }
 
-                    return;
-                }
+            return;
+        }
 
-                reviewLog.record(event.sessionID, source.id, {
-                    failure: review.failure,
-                    ok: false
-                });
+        const decision = decide(review.answers);
 
-                if (onEscalate === "deny") {
-                    event.effect = "deny";
-                    event.message = ESCALATION_DENIAL_MESSAGE;
-                }
-            })
-            .catch(() => Promise.resolve());
+        reviewLog.record(event.sessionID, source.id, {
+            decision,
+            ok: true,
+            response: review.response
+        });
+
+        if (decision === "escalate" && onEscalate === "deny") {
+            denyEscalation(event);
+        } else {
+            applyDecision(event, review.answers, decision);
+        }
     };
 
     return ctx.permission.hook("evaluate", evaluate);

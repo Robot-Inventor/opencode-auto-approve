@@ -1,12 +1,4 @@
-import {
-    MAX_COMMAND_LENGTH,
-    MAX_INPUT_LENGTH,
-    MAX_OUTPUT_LENGTH,
-    MAX_TOOL_HISTORY_LENGTH,
-    type SessionContextMessage,
-    type SessionToolPart,
-    buildReviewEvidence
-} from "./review-context";
+import { type SessionContextMessage, type SessionToolPart, buildReviewEvidence } from "./review-context";
 import { createCompletedTool, createInput, createTargetMessage } from "./review-context-test-helpers";
 import { describe, expect, test } from "vitest";
 
@@ -26,6 +18,10 @@ const THIRD_TOOL = 2;
 const FIRST_SEQ = 1;
 const INITIAL_TOOL_INDEX = 0;
 const OMITTED_BY_BUDGET = 1;
+const MAX_COMMAND_LENGTH = 4_000;
+const MAX_INPUT_LENGTH = 3_500;
+const MAX_OUTPUT_LENGTH = 6_000;
+const MAX_TOOL_HISTORY_LENGTH = 24_000;
 
 const createAssistantMessage = (id: string, content: readonly SessionToolPart[]): SessionContextMessage => ({
     content,

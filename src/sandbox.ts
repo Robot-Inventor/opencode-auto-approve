@@ -14,7 +14,6 @@ import { platform } from "./platform";
 import { randomUUID } from "node:crypto";
 
 const NO_TIMEOUT_MS = 0;
-const NO_HARD_LINKED_PATHS = 0;
 
 interface ShellCreateEvent {
     command: string;
@@ -55,22 +54,6 @@ interface JobConfigInput {
     policies: SandboxPolicies;
 }
 
-const createCurrentPolicies = (context: PrepareContext): SandboxPolicies => {
-    const refreshed = refreshSandboxPathPolicy(context.pathPolicy, context.workspace);
-
-    if (refreshed.hardLinkedPaths.length !== NO_HARD_LINKED_PATHS) {
-        throw new Error(
-            `Blocked by sandbox: ${refreshed.hardLinkedPaths.join(", ")} can be reached through additional hard links ` +
-                "that path-based rules cannot cover. Remove the extra hard links or replace the files with independent copies."
-        );
-    }
-
-    return createPolicies(refreshed, context.options);
-};
-
-const createSearchPolicies = (context: PrepareContext): SandboxPolicies =>
-    createPolicies(createSearchPathPolicy(context.pathPolicy, context.runtimeDirectory), context.options);
-
 const removeJobFile = (configPath: string): void => {
     fs.rmSync(configPath, { force: true });
 };
@@ -102,12 +85,16 @@ const createRun =
     async (input) => {
         const configPath = path.join(context.runtimeDirectory, `job-${randomUUID()}.json`);
         const commandLine = platform.shell.buildArgvCommandLine(input.executable, input.args);
+        const policies = createPolicies(
+            createSearchPathPolicy(context.pathPolicy, context.runtimeDirectory),
+            context.options
+        );
 
         const config = createJobConfig({
             commandLine,
             cwd: path.resolve(context.workspace, input.cwd),
             env: platform.sandbox.buildEnvironmentEntries(process.env),
-            policies: createSearchPolicies(context)
+            policies
         });
 
         try {
@@ -134,18 +121,26 @@ const createRun =
 const createPrepare =
     (context: PrepareContext): ((event: ShellCreateEvent) => void) =>
     (event) => {
-        const id = randomUUID();
-        const configPath = path.join(context.runtimeDirectory, `job-${id}.json`);
+        const configPath = path.join(context.runtimeDirectory, `job-${randomUUID()}.json`);
 
         try {
             const cwd = path.resolve(context.workspace, event.cwd);
             const commandShell = platform.shell.resolveSandboxShell(event.shell);
             const commandLine = platform.shell.buildProcessCommandLine(commandShell, event.command);
+            const refreshed = refreshSandboxPathPolicy(context.pathPolicy, context.workspace);
+
+            if (refreshed.hardLinkedPaths.length) {
+                throw new Error(
+                    `Blocked by sandbox: ${refreshed.hardLinkedPaths.join(", ")} can be reached through additional hard links ` +
+                        "that path-based rules cannot cover. Remove the extra hard links or replace the files with independent copies."
+                );
+            }
+
             const config = createJobConfig({
                 commandLine,
                 cwd,
                 env: platform.sandbox.buildEnvironmentEntries(event.env),
-                policies: createCurrentPolicies(context)
+                policies: createPolicies(refreshed, context.options)
             });
 
             fs.writeFileSync(configPath, JSON.stringify(config), "utf8");
@@ -193,7 +188,6 @@ const createMxcRuntime = (workspaceInput: string, options: SandboxOptions, confi
 
     const prepare = createPrepare(context);
     const run = createRun(context);
-
     let disposed = false;
 
     const dispose = (): void => {

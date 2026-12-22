@@ -1,44 +1,22 @@
 import {
-    MAX_COMMAND_LENGTH,
-    MAX_INPUT_LENGTH,
-    MAX_OUTPUT_LENGTH,
     MAX_TOOL_HISTORY_LENGTH,
-    NO_PART_LIMIT,
+    MAX_TOOL_RECORDS,
     PRIOR_TOOLS_NOTICE,
     type PriorToolRecord,
     type SessionContextMessage,
     type SessionToolPart,
-    collectAssistantTools,
-    selectToolHistory
+    createToolRecord
 } from "./review-context-format";
-
-interface HumanMessage {
-    seq: number;
-    text: string;
-}
-
-interface PriorTools {
-    notice: string;
-    omittedEarlierToolCount: number;
-    records: PriorToolRecord[];
-}
 
 interface ReviewEvidence {
     cwd: string;
     home: string;
-    humanMessages: HumanMessage[];
+    humanMessages: Array<{ seq: number; text: string }>;
     os: string;
-    pendingAction: {
-        command: string;
-    };
-    priorTools: PriorTools;
+    pendingAction: { command: string };
+    priorTools: { notice: string; omittedEarlierToolCount: number; records: PriorToolRecord[] };
     shell: string;
     workspace: string;
-}
-
-interface ReviewTarget {
-    messageID: string;
-    toolCallID: string;
 }
 
 interface BuildReviewEvidenceInput {
@@ -50,20 +28,14 @@ interface BuildReviewEvidenceInput {
     command: string;
     messages: readonly SessionContextMessage[];
     rootMessages?: readonly SessionContextMessage[];
-    target: ReviewTarget;
+    target: { messageID: string; toolCallID: string };
 }
 
 type BuildReviewEvidenceFailure = "compacted" | "invalid_context" | "missing_target";
 
 type BuildReviewEvidenceResult =
-    | {
-          ok: true;
-          evidence: ReviewEvidence;
-      }
-    | {
-          ok: false;
-          reason: BuildReviewEvidenceFailure;
-      };
+    | { ok: true; evidence: ReviewEvidence }
+    | { ok: false; reason: BuildReviewEvidenceFailure };
 
 interface LocatedTarget {
     message: SessionContextMessage;
@@ -71,114 +43,75 @@ interface LocatedTarget {
     partIndex: number;
 }
 
-type LocatedTargetResult =
-    | {
-          ok: true;
-          target: LocatedTarget;
-      }
-    | {
-          ok: false;
-          reason: BuildReviewEvidenceFailure;
-      };
-
-interface CollectedContextResult {
-    ok: true;
-    humanMessages: HumanMessage[];
-    toolRecords: PriorToolRecord[];
-}
-
-type CollectContextResult =
-    | CollectedContextResult
-    | {
-          ok: false;
-          reason: BuildReviewEvidenceFailure;
-      };
-
 const STRING_START = 0;
 const INDEX_INCREMENT = 1;
-const NOT_FOUND_INDEX = -1;
-const FAILURE_COMPACTED = "compacted";
-const FAILURE_INVALID_CONTEXT = "invalid_context";
-const FAILURE_MISSING_TARGET = "missing_target";
 
-const locateTarget = (input: BuildReviewEvidenceInput): LocatedTargetResult => {
-    const targetMessageIndex = input.messages.findIndex(
+const isCompactedMessage = (message: SessionContextMessage): boolean =>
+    message.type === "compaction" && message.status === "completed";
+
+const locateTarget = (input: BuildReviewEvidenceInput): LocatedTarget | null => {
+    const messageIndex = input.messages.findIndex(
         (message) => message.type === "assistant" && message.id === input.target.messageID
     );
 
-    if (targetMessageIndex === NOT_FOUND_INDEX) return { ok: false, reason: FAILURE_MISSING_TARGET };
+    const message = input.messages[messageIndex];
 
-    const targetMessage = input.messages[targetMessageIndex];
+    if (messageIndex < STRING_START || typeof message === "undefined") return null;
+    if (typeof message.content === "undefined") return null;
 
-    if (typeof targetMessage === "undefined") return { ok: false, reason: FAILURE_MISSING_TARGET };
+    const partIndex = message.content.findIndex((part) => part.type === "tool" && part.id === input.target.toolCallID);
 
-    const { content } = targetMessage;
-
-    if (typeof content === "undefined") return { ok: false, reason: FAILURE_MISSING_TARGET };
-
-    const targetPartIndex = content.findIndex((part) => part.type === "tool" && part.id === input.target.toolCallID);
-
-    if (targetPartIndex === NOT_FOUND_INDEX) return { ok: false, reason: FAILURE_MISSING_TARGET };
+    if (partIndex < STRING_START) return null;
 
     return {
-        ok: true,
-        target: {
-            message: targetMessage,
-            messageIndex: targetMessageIndex,
-            partIndex: targetPartIndex
-        }
+        message,
+        messageIndex,
+        partIndex
     };
 };
 
 const collectPriorContext = (
-    { messages, rootMessages }: BuildReviewEvidenceInput,
+    input: BuildReviewEvidenceInput,
     target: LocatedTarget
-): CollectContextResult => {
-    const humanMessages: HumanMessage[] = [];
+):
+    | { humanMessages: Array<{ seq: number; text: string }>; toolRecords: PriorToolRecord[] }
+    | "compacted"
+    | "invalid_context" => {
+    const humanMessages: Array<{ seq: number; text: string }> = [];
     const toolRecords: PriorToolRecord[] = [];
+    const priorMessages = input.messages.slice(STRING_START, target.messageIndex);
 
-    const priorMessages = messages.slice(STRING_START, target.messageIndex);
-    const isCompacted = (message: SessionContextMessage): boolean =>
-        message.type === "compaction" && message.status === "completed";
+    if (priorMessages.some(isCompactedMessage) || input.rootMessages?.some(isCompactedMessage)) return "compacted";
 
-    if (priorMessages.some(isCompacted) || rootMessages?.some(isCompacted)) {
-        return {
-            ok: false,
-            reason: FAILURE_COMPACTED
-        };
-    }
-
-    for (const [index, message] of (rootMessages ?? priorMessages).entries()) {
+    for (const [index, message] of (input.rootMessages ?? priorMessages).entries()) {
         if (message.type === "user") {
-            if (typeof message.text !== "string") return { ok: false, reason: FAILURE_INVALID_CONTEXT };
+            if (typeof message.text !== "string") return "invalid_context";
 
-            humanMessages.push({
-                seq: index + INDEX_INCREMENT,
-                text: message.text
-            });
+            humanMessages.push({ seq: index + INDEX_INCREMENT, text: message.text });
         }
     }
 
     for (let messageIndex = STRING_START; messageIndex <= target.messageIndex; messageIndex += INDEX_INCREMENT) {
-        const message = messages[messageIndex];
+        const message = input.messages[messageIndex];
 
-        if (typeof message === "undefined") return { ok: false, reason: FAILURE_INVALID_CONTEXT };
+        if (typeof message === "undefined") return "invalid_context";
 
-        if (message.type === "assistant") {
-            const partLimit = messageIndex === target.messageIndex ? target.partIndex : NO_PART_LIMIT;
+        if (message.type === "assistant" && typeof message.content !== "undefined") {
+            const end =
+                messageIndex === target.messageIndex
+                    ? Math.min(target.partIndex, message.content.length)
+                    : message.content.length;
 
-            collectAssistantTools({
-                message,
-                messageIndex,
-                partLimit,
-                records: toolRecords
-            });
+            const parts = message.content.slice(STRING_START, end).filter((part) => part.type === "tool");
+
+            for (const [toolIndex, part] of parts.entries()) {
+                toolRecords.push(createToolRecord(part, messageIndex + INDEX_INCREMENT, toolIndex));
+            }
         }
     }
 
     return {
         humanMessages,
-        ok: true,
         toolRecords
     };
 };
@@ -186,13 +119,19 @@ const collectPriorContext = (
 const buildReviewEvidence = (input: BuildReviewEvidenceInput): BuildReviewEvidenceResult => {
     const located = locateTarget(input);
 
-    if (!located.ok) return located;
+    if (located === null) return { ok: false, reason: "missing_target" };
 
-    const collected = collectPriorContext(input, located.target);
+    const collected = collectPriorContext(input, located);
 
-    if (!collected.ok) return collected;
+    if (typeof collected === "string") return { ok: false, reason: collected };
 
-    const selectedTools = selectToolHistory(collected.toolRecords);
+    const kept: PriorToolRecord[] = [];
+
+    for (const candidate of [...collected.toolRecords.slice(-MAX_TOOL_RECORDS)].reverse()) {
+        if (JSON.stringify([candidate, ...kept]).length > MAX_TOOL_HISTORY_LENGTH) break;
+
+        kept.unshift(candidate);
+    }
 
     return {
         evidence: {
@@ -205,8 +144,8 @@ const buildReviewEvidence = (input: BuildReviewEvidenceInput): BuildReviewEviden
             },
             priorTools: {
                 notice: PRIOR_TOOLS_NOTICE,
-                omittedEarlierToolCount: selectedTools.omittedEarlierToolCount,
-                records: selectedTools.records
+                omittedEarlierToolCount: collected.toolRecords.length - kept.length,
+                records: kept
             },
             shell: input.shell,
             workspace: input.workspace
@@ -216,11 +155,6 @@ const buildReviewEvidence = (input: BuildReviewEvidenceInput): BuildReviewEviden
 };
 
 export {
-    MAX_COMMAND_LENGTH,
-    MAX_INPUT_LENGTH,
-    MAX_OUTPUT_LENGTH,
-    MAX_TOOL_HISTORY_LENGTH,
-    PRIOR_TOOLS_NOTICE,
     buildReviewEvidence,
     type BuildReviewEvidenceInput,
     type ReviewEvidence,

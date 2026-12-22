@@ -16,25 +16,11 @@ import path from "node:path";
 type ResourceAction = "edit" | "external_directory" | "read";
 type PathAccess = "read" | "write";
 
-interface ResourceCheck {
-    action: ResourceAction;
-    policy: SandboxPathPolicy;
-    resource: string;
-    workspace: string;
-}
-
 interface Denial {
     action: ResourceAction;
     hard: boolean;
     message?: string;
     target: string;
-}
-
-interface TargetPair {
-    absoluteWorkspace: string;
-    realWorkspace: string;
-    requested: string;
-    resolved: string;
 }
 
 interface DecisionContext {
@@ -48,16 +34,11 @@ const TRAILING_SEPARATORS = /[\\/]+$/u;
 const WINDOWS_DRIVE_ROOT = /^[A-Za-z]:$/u;
 const ENVIRONMENT_PREFIX = /^[A-Za-z][A-Za-z0-9._-]+:/u;
 const WILDCARD = /[*?]/u;
-const WINDOWS_ROOT_SUFFIX = "\\";
-const CD_TOOL = "cd";
-const UNKNOWN_SHELL_BOUNDARY = "*";
 const CD_BLOCKED_MESSAGE = "Blocked by sandbox: changing the working directory is not allowed.";
 const VERIFICATION_FAILED_MESSAGE = "Blocked by sandbox: unable to verify the requested path.";
 
 const isResourceAction = (action: string): action is ResourceAction =>
     action === "read" || action === "edit" || action === "external_directory";
-
-const isSkillUri = (resource: string): boolean => resource.startsWith("skill://");
 
 const resolveExternalDirectoryTarget = (resource: string): string | null => {
     const withoutStar = resource.replace(TRAILING_WILDCARD, "");
@@ -66,7 +47,7 @@ const resolveExternalDirectoryTarget = (resource: string): string | null => {
 
     const trimmed = withoutStar.replace(TRAILING_SEPARATORS, "");
 
-    if (WINDOWS_DRIVE_ROOT.test(trimmed)) return `${trimmed}${WINDOWS_ROOT_SUFFIX}`;
+    if (WINDOWS_DRIVE_ROOT.test(trimmed)) return `${trimmed}\\`;
 
     return trimmed === "" ? resource : trimmed;
 };
@@ -78,122 +59,83 @@ const denialReason = (action: ResourceAction, target: string): string => {
     return `access to ${target} is outside the allowed sandbox paths.`;
 };
 
-const deniedMessage = (action: ResourceAction, target: string): string =>
-    `Blocked by sandbox: ${denialReason(action, target)}`;
-
-const multiLinkDeniedMessage = (target: string): string =>
-    `Blocked by sandbox: ${target} can be reached through additional hard links that path-based rules cannot cover.`;
-
-const isMultiLinkFile = (target: string): boolean => {
-    const stats = fs.statSync(target, { throwIfNoEntry: false });
-
-    return typeof stats !== "undefined" && hasMultipleHardLinks(stats);
-};
-
-const approvalMessage = (action: ResourceAction, target: string): string =>
-    `Sandbox approval required: ${denialReason(action, target)}`;
-
-const isEnvironmentPrefixed = (value: string): boolean => ENVIRONMENT_PREFIX.test(value);
-
 const createDenial = (action: ResourceAction, hard: boolean, target: string): Denial => ({
     action,
     hard,
     target
 });
 
-const multiLinkDenial = (action: ResourceAction, target: string): Denial => ({
-    action,
-    hard: true,
-    message: multiLinkDeniedMessage(target),
-    target
-});
-
-const createTargetPair = (workspace: string, target: string): TargetPair => {
+const createTargetPair = (workspace: string, target: string): [string, string, string, string] => {
     const absoluteWorkspace = path.resolve(workspace);
-    const realWorkspace = resolveRealPath(absoluteWorkspace);
     const requested = path.resolve(absoluteWorkspace, target);
-    const resolved = resolveRealPath(requested);
 
-    return {
-        absoluteWorkspace,
-        realWorkspace,
-        requested,
-        resolved
-    };
+    return [absoluteWorkspace, resolveRealPath(absoluteWorkspace), requested, resolveRealPath(requested)];
 };
 
-const matchesBlockedPath = (target: TargetPair): boolean =>
-    isAlwaysBlockedPath(target.requested, target.absoluteWorkspace) ||
-    isAlwaysBlockedPath(target.resolved, target.realWorkspace);
-
-const matchesProtectedConfigWrite = (access: PathAccess, target: TargetPair): boolean =>
-    access === "write" &&
-    (isProtectedConfigPath(target.requested, target.absoluteWorkspace) ||
-        isProtectedConfigPath(target.resolved, target.realWorkspace));
-
-const deniedExternalDirectory = (check: ResourceCheck): Denial | null => {
-    const { action, policy, resource, workspace } = check;
-
-    if (resource === UNKNOWN_SHELL_BOUNDARY) return null;
+const deniedExternalDirectory = (action: ResourceAction, resource: string, context: DecisionContext): Denial | null => {
+    if (resource === "*") return null;
 
     const directory = resolveExternalDirectoryTarget(resource);
 
     if (directory === null) return createDenial(action, true, resource);
 
-    const target = createTargetPair(workspace, directory);
-    const blocked = matchesBlockedPath(target);
+    const [absoluteWorkspace, realWorkspace, requested, resolved] = createTargetPair(context.directory, directory);
+    const blocked = isAlwaysBlockedPath(requested, absoluteWorkspace) || isAlwaysBlockedPath(resolved, realWorkspace);
 
-    if (blocked || isPathDenied(policy, target.resolved)) return createDenial(action, true, target.resolved);
+    if (blocked || isPathDenied(context.policy, resolved)) return createDenial(action, true, resolved);
 
-    const allowed = isPathAllowed(policy, target.resolved, "read") || hasAllowedPathWithin(policy, target.resolved);
+    const allowed = isPathAllowed(context.policy, resolved, "read") || hasAllowedPathWithin(context.policy, resolved);
 
-    return allowed ? null : createDenial(action, false, target.resolved);
+    return allowed ? null : createDenial(action, false, resolved);
 };
 
-const deniedFileResource = (check: ResourceCheck): Denial | null => {
-    const { action, policy, resource, workspace } = check;
-    const target = createTargetPair(workspace, resource);
+const deniedFileResource = (action: ResourceAction, resource: string, context: DecisionContext): Denial | null => {
+    const [absoluteWorkspace, realWorkspace, requested, resolved] = createTargetPair(context.directory, resource);
     const access: PathAccess = action === "edit" ? "write" : "read";
+    const blocked = isAlwaysBlockedPath(requested, absoluteWorkspace) || isAlwaysBlockedPath(resolved, realWorkspace);
+    const protectedWrite =
+        access === "write" &&
+        (isProtectedConfigPath(requested, absoluteWorkspace) || isProtectedConfigPath(resolved, realWorkspace));
 
-    if (matchesBlockedPath(target)) return createDenial(action, true, target.resolved);
-    if (matchesProtectedConfigWrite(access, target)) return createDenial(action, true, target.resolved);
+    if (blocked || protectedWrite) return createDenial(action, true, resolved);
 
-    if (isMultiLinkFile(target.resolved)) return multiLinkDenial(action, target.resolved);
+    const stats = fs.statSync(resolved, { throwIfNoEntry: false });
 
-    if (isPathAllowed(policy, target.resolved, access)) return null;
+    if (typeof stats !== "undefined" && hasMultipleHardLinks(stats)) {
+        return {
+            action,
+            hard: true,
+            message: `Blocked by sandbox: ${resolved} can be reached through additional hard links that path-based rules cannot cover.`,
+            target: resolved
+        };
+    }
+
+    if (isPathAllowed(context.policy, resolved, access)) return null;
 
     const hard =
-        isPathDenied(policy, target.resolved) || (access === "write" && isPathWriteProtected(policy, target.resolved));
+        isPathDenied(context.policy, resolved) ||
+        (access === "write" && isPathWriteProtected(context.policy, resolved));
 
-    return createDenial(action, hard, target.resolved);
+    return createDenial(action, hard, resolved);
 };
 
-const deniedResource = (check: ResourceCheck): Denial | null => {
-    const { action, resource } = check;
+const deniedResource = (action: ResourceAction, resource: string, context: DecisionContext): Denial | null => {
+    if (resource.startsWith("skill://")) return null;
+    if (ENVIRONMENT_PREFIX.test(resource)) return createDenial(action, true, resource);
+    if (action === "external_directory") return deniedExternalDirectory(action, resource, context);
 
-    if (isSkillUri(resource)) return null;
-    if (isEnvironmentPrefixed(resource)) return createDenial(action, true, resource);
-    if (action === "external_directory") return deniedExternalDirectory(check);
-
-    return deniedFileResource(check);
+    return deniedFileResource(action, resource, context);
 };
 
-const deniedEvent = (workspace: string, policy: SandboxPathPolicy, event: PermissionEvaluation): Denial | null => {
+const deniedEvent = (event: PermissionEvaluation, context: DecisionContext): Denial | null => {
     if (!isResourceAction(event.action)) return null;
 
     let firstDenial: Denial | null = null;
 
     for (const resource of event.resources) {
-        const denial = deniedResource({
-            action: event.action,
-            policy,
-            resource,
-            workspace
-        });
+        const denial = deniedResource(event.action, resource, context);
 
-        if (denial?.hard) {
-            return denial;
-        }
+        if (denial?.hard) return denial;
 
         if (denial !== null) {
             firstDenial ??= denial;
@@ -204,20 +146,18 @@ const deniedEvent = (workspace: string, policy: SandboxPathPolicy, event: Permis
 };
 
 const applyDecision = (event: PermissionEvaluation, context: DecisionContext): void => {
-    const { directory, onUnpermittedPath, policy } = context;
-
     try {
-        const denial = deniedEvent(directory, policy, event);
+        const denial = deniedEvent(event, context);
 
         if (denial === null) return;
 
-        const effect = denial.hard ? "deny" : onUnpermittedPath;
+        const effect = denial.hard ? "deny" : context.onUnpermittedPath;
 
         if (effect === "allow") return;
 
         if (effect === "deny") {
             event.effect = "deny";
-            event.message = denial.message ?? deniedMessage(denial.action, denial.target);
+            event.message = denial.message ?? `Blocked by sandbox: ${denialReason(denial.action, denial.target)}`;
 
             return;
         }
@@ -225,7 +165,7 @@ const applyDecision = (event: PermissionEvaluation, context: DecisionContext): v
         if (event.effect === "deny") return;
 
         event.effect = "ask";
-        event.message = approvalMessage(denial.action, denial.target);
+        event.message = `Sandbox approval required: ${denialReason(denial.action, denial.target)}`;
     } catch {
         event.effect = "deny";
         event.message = VERIFICATION_FAILED_MESSAGE;
@@ -238,7 +178,7 @@ const registerFileAccessGuard = async (
     onUnpermittedPath: SandboxOptions["onUnpermittedPath"]
 ): Promise<{ dispose(): Promise<void> }> => {
     const cdRegistration = await ctx.tool.hook("execute.before", (event) => {
-        if (event.tool === CD_TOOL) throw new Error(CD_BLOCKED_MESSAGE);
+        if (event.tool === "cd") throw new Error(CD_BLOCKED_MESSAGE);
     });
 
     try {
@@ -246,9 +186,7 @@ const registerFileAccessGuard = async (
             if (!isResourceAction(event.action)) return;
 
             return ctx.session.get({ sessionID: event.sessionID }).then(
-                (session) => {
-                    const { directory } = session.location;
-
+                ({ location: { directory } }) => {
                     if (!path.isAbsolute(directory)) {
                         event.effect = "deny";
                         event.message = VERIFICATION_FAILED_MESSAGE;
@@ -256,11 +194,7 @@ const registerFileAccessGuard = async (
                         return;
                     }
 
-                    applyDecision(event, {
-                        directory,
-                        onUnpermittedPath,
-                        policy
-                    });
+                    applyDecision(event, { directory, onUnpermittedPath, policy });
                 },
                 () => {
                     event.effect = "deny";

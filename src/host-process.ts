@@ -1,6 +1,5 @@
 import { type ChildProcessByStdio, spawn } from "node:child_process";
 import type { Readable } from "node:stream";
-import { StringDecoder } from "node:string_decoder";
 import { killProcessTree } from "./host-command";
 
 const MAX_STDERR_LENGTH = 8_192;
@@ -29,7 +28,7 @@ interface HostProcessResult {
     timedOut: boolean;
 }
 
-interface HostProcessState {
+interface ProcessState {
     abortListener: (() => void) | null;
     callbackError: Error | null;
     cancelled: boolean;
@@ -39,9 +38,7 @@ interface HostProcessState {
     resolve: (result: HostProcessResult) => void;
     settled: boolean;
     stderr: string;
-    stderrDecoder: StringDecoder;
     stdoutBuffer: string;
-    stdoutDecoder: StringDecoder;
     stoppedEarly: boolean;
     timedOut: boolean;
     timer: NodeJS.Timeout | null;
@@ -56,7 +53,13 @@ const CANCELLED_PROCESS_RESULT = {
     timedOut: false
 } as const satisfies HostProcessResult;
 
-const appendStderr = (state: HostProcessState, text: string): void => {
+const toError = (value: unknown): Error => {
+    if (value instanceof Error) return value;
+
+    return new Error(typeof value === "string" ? value : "Host process callback failed.");
+};
+
+const appendStderr = (state: ProcessState, text: string): void => {
     if (state.stderr.length >= MAX_STDERR_LENGTH) return;
 
     const remaining = MAX_STDERR_LENGTH - state.stderr.length;
@@ -64,17 +67,19 @@ const appendStderr = (state: HostProcessState, text: string): void => {
     state.stderr += text.length <= remaining ? text : text.slice(STRING_START, remaining);
 };
 
-const killState = (state: HostProcessState): void => {
-    killProcessTree(state.child.pid);
+const cleanupState = (state: ProcessState): void => {
+    if (state.timer !== null) {
+        clearTimeout(state.timer);
+    }
+
+    if (state.abortListener !== null) {
+        state.options.signal.removeEventListener("abort", state.abortListener);
+    }
+
+    state.settled = true;
 };
 
-const toError = (value: unknown): Error => {
-    if (value instanceof Error) return value;
-
-    return new Error(typeof value === "string" ? value : "Host process callback failed.");
-};
-
-const handleLine = (state: HostProcessState, rawLine: string): boolean => {
+const handleLine = (state: ProcessState, rawLine: string): boolean => {
     const { onStdoutLine } = state.options;
     const isInactive = state.timedOut || state.cancelled;
     const shouldSkip = state.stoppedEarly || isInactive || typeof onStdoutLine === "undefined";
@@ -92,12 +97,12 @@ const handleLine = (state: HostProcessState, rawLine: string): boolean => {
     }
 
     state.stoppedEarly = true;
-    killState(state);
+    killProcessTree(state.child.pid);
 
     return true;
 };
 
-const handleStdout = (state: HostProcessState, text: string): void => {
+const handleStdout = (state: ProcessState, text: string): void => {
     const isInactive = state.timedOut || state.cancelled;
     const shouldSkip = state.stoppedEarly || isInactive || typeof state.options.onStdoutLine === "undefined";
 
@@ -118,140 +123,96 @@ const handleStdout = (state: HostProcessState, text: string): void => {
     }
 };
 
-const flushStdout = (state: HostProcessState): void => {
-    const isInactive = state.timedOut || state.cancelled;
-
-    if (isInactive || typeof state.options.onStdoutLine === "undefined") return;
-
-    handleStdout(state, state.stdoutDecoder.end());
-
-    if (!state.stoppedEarly && state.stdoutBuffer !== "") {
-        handleLine(state, state.stdoutBuffer);
-    }
-};
-
-const cleanupState = (state: HostProcessState): void => {
-    if (state.timer !== null) {
-        clearTimeout(state.timer);
-    }
-
-    if (state.abortListener !== null) {
-        state.options.signal.removeEventListener("abort", state.abortListener);
-    }
-
-    state.settled = true;
-};
-
-const finishProcess = (state: HostProcessState, exitCode: number | null, exitSignal: string | null): void => {
-    if (state.settled) return;
-
-    appendStderr(state, state.stderrDecoder.end());
-    flushStdout(state);
-    cleanupState(state);
-
-    const wasStoppedByFailure = state.timedOut || state.cancelled;
-
-    if (state.callbackError !== null && !wasStoppedByFailure) {
-        state.reject(state.callbackError);
-
-        return;
-    }
-
-    state.resolve({
-        cancelled: state.cancelled,
-        exitCode,
-        exitSignal,
-        stderr: state.stderr,
-        stoppedEarly: state.stoppedEarly,
-        timedOut: state.timedOut
-    });
-};
-
-const createTimer = (state: HostProcessState): void => {
-    if (state.options.timeoutMs <= NO_TIMEOUT_MS) return;
-
-    state.timer = setTimeout(() => {
-        state.timedOut = true;
-        killState(state);
-    }, state.options.timeoutMs);
-};
-
-const registerAbort = (state: HostProcessState): void => {
-    const listener = (): void => {
-        state.cancelled = true;
-        killState(state);
-    };
-
-    state.abortListener = listener;
-    state.options.signal.addEventListener("abort", listener, { once: true });
-};
-
-const attachListeners = (state: HostProcessState): void => {
-    const { child } = state;
-
-    child.stdout.on("data", (chunk: Buffer) => {
-        handleStdout(state, state.stdoutDecoder.write(chunk));
-    });
-
-    child.stderr.on("data", (chunk: Buffer) => {
-        appendStderr(state, state.stderrDecoder.write(chunk));
-    });
-
-    child.on("error", (error) => {
-        if (state.settled) return;
-
-        cleanupState(state);
-        state.reject(error);
-    });
-
-    child.on("close", (exitCode, exitSignal) => {
-        finishProcess(state, exitCode, exitSignal);
-    });
-};
-
-const createState = (
-    options: HostProcessOptions,
-    resolve: HostProcessState["resolve"],
-    reject: HostProcessState["reject"]
-): HostProcessState => {
-    const state: HostProcessState = {
-        abortListener: null,
-        callbackError: null,
-        cancelled: false,
-        child: spawn(options.command, options.args, {
-            cwd: options.cwd,
-            detached: process.platform !== "win32",
-            env: options.env,
-            stdio: ["ignore", "pipe", "pipe"],
-            windowsHide: true
-        }),
-        options,
-        reject,
-        resolve,
-        settled: false,
-        stderr: "",
-        stderrDecoder: new StringDecoder("utf8"),
-        stdoutBuffer: "",
-        stdoutDecoder: new StringDecoder("utf8"),
-        stoppedEarly: false,
-        timedOut: false,
-        timer: null
-    };
-
-    return state;
-};
-
 const runHostProcess = (options: HostProcessOptions): Promise<HostProcessResult> => {
-    if (options.signal.aborted) {
-        return Promise.resolve(CANCELLED_PROCESS_RESULT);
-    }
+    if (options.signal.aborted) return Promise.resolve(CANCELLED_PROCESS_RESULT);
 
     return new Promise((resolve, reject) => {
-        const state = createState(options, resolve, reject);
+        const state: ProcessState = {
+            abortListener: null,
+            callbackError: null,
+            cancelled: false,
+            child: spawn(options.command, options.args, {
+                cwd: options.cwd,
+                detached: process.platform !== "win32",
+                env: options.env,
+                stdio: ["ignore", "pipe", "pipe"],
+                windowsHide: true
+            }),
+            options,
+            reject,
+            resolve,
+            settled: false,
+            stderr: "",
+            stdoutBuffer: "",
+            stoppedEarly: false,
+            timedOut: false,
+            timer: null
+        };
 
-        createTimer(state);
-        registerAbort(state);
-        attachListeners(state);
+        const flushStdout = (): void => {
+            const canFlush = !state.timedOut && !state.cancelled && typeof state.options.onStdoutLine !== "undefined";
+
+            if (canFlush) {
+                if (!state.stoppedEarly && state.stdoutBuffer !== "") {
+                    handleLine(state, state.stdoutBuffer);
+                }
+            }
+        };
+
+        if (options.timeoutMs > NO_TIMEOUT_MS) {
+            state.timer = setTimeout(() => {
+                state.timedOut = true;
+                killProcessTree(state.child.pid);
+            }, options.timeoutMs);
+        }
+
+        const abortListener = (): void => {
+            state.cancelled = true;
+            killProcessTree(state.child.pid);
+        };
+
+        state.abortListener = abortListener;
+        options.signal.addEventListener("abort", abortListener, { once: true });
+        state.child.stdout.setEncoding("utf8");
+        state.child.stderr.setEncoding("utf8");
+        state.child.stdout.on("data", (text: string) => {
+            handleStdout(state, text);
+        });
+
+        state.child.stderr.on("data", (text: string) => {
+            appendStderr(state, text);
+        });
+
+        state.child.on("error", (error) => {
+            if (state.settled) return;
+
+            cleanupState(state);
+            reject(error);
+        });
+
+        state.child.on("close", (exitCode, exitSignal) => {
+            if (state.settled) return;
+
+            flushStdout();
+            cleanupState(state);
+
+            const wasStoppedByFailure = state.timedOut || state.cancelled;
+
+            if (state.callbackError !== null && !wasStoppedByFailure) {
+                reject(state.callbackError);
+
+                return;
+            }
+
+            resolve({
+                cancelled: state.cancelled,
+                exitCode,
+                exitSignal,
+                stderr: state.stderr,
+                stoppedEarly: state.stoppedEarly,
+                timedOut: state.timedOut
+            });
+        });
     });
 };
 

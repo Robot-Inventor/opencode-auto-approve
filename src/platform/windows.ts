@@ -26,7 +26,7 @@ import { windowsPaths } from "./windows-paths";
 const PROBE_TIMEOUT_MS = 15_000;
 const SUCCESS_EXIT_CODE = 0;
 const NOT_DIRECTORY_OS_ERROR = 267;
-const SUPPORTED_SANDBOX_SHELLS = ["cmd", "powershell", "pwsh"] as const;
+const SUPPORTED_SANDBOX_SHELLS: readonly string[] = ["cmd", "powershell", "pwsh"];
 
 const probeOutputSchema = type({
     "error?": "unknown",
@@ -37,14 +37,6 @@ const probeOutputSchema = type({
 });
 
 const probeJsonSchema = type("string.json.parse");
-
-const parseProbeOutput = (stdout: string): typeof probeOutputSchema.infer => {
-    try {
-        return probeOutputSchema.assert(probeJsonSchema.assert(stdout));
-    } catch (error) {
-        throw new Error("MXC probe returned invalid output", { cause: error });
-    }
-};
 
 const probeMxc = (executable: string): void => {
     const result = spawnSync(executable, ["--probe"], {
@@ -58,13 +50,20 @@ const probeMxc = (executable: string): void => {
     }
 
     if (result.status !== SUCCESS_EXIT_CODE) {
-        const stderr = result.stderr.trim();
-        const detail = stderr || result.stdout.trim() || `exit code ${String(result.status)}`;
+        const detail = result.stderr.trim() || result.stdout.trim() || `exit code ${String(result.status)}`;
 
         throw new Error(`MXC is not available on this Windows host: ${detail}`);
     }
 
-    const { error: probeError, probes, tier } = parseProbeOutput(result.stdout);
+    const parsed = ((): typeof probeOutputSchema.infer => {
+        try {
+            return probeOutputSchema.assert(probeJsonSchema.assert(result.stdout));
+        } catch (error) {
+            throw new Error("MXC probe returned invalid output", { cause: error });
+        }
+    })();
+
+    const { error: probeError, probes, tier } = parsed;
 
     if (typeof probeError !== "undefined") {
         const detail = typeof probeError === "string" ? probeError : JSON.stringify(probeError);
@@ -81,26 +80,24 @@ const probeMxc = (executable: string): void => {
     }
 };
 
-const hasEnvironmentKey = (env: Record<string, string | undefined>, name: string): boolean =>
-    Object.keys(env).some((key) => key.toUpperCase() === name);
-
 const buildEnvironmentEntries = (env: Record<string, string | undefined>): string[] => {
     const entries = Object.entries(env).flatMap(([key, value]) => {
         const upper = key.toUpperCase();
         const internalName = upper === MXC_LAUNCH_ENV || upper === MXC_CONFIG_ENV;
 
         if (typeof value === "undefined" || internalName) return [];
-
         if (upper === "SYSTEMROOT" || upper === "LOCALAPPDATA") return [`${upper}=${value}`];
 
         return [`${key}=${value}`];
     });
 
-    if (!hasEnvironmentKey(env, "SYSTEMROOT") && typeof process.env["SystemRoot"] !== "undefined") {
+    const keys = new Set(Object.keys(env).map((key) => key.toUpperCase()));
+
+    if (!keys.has("SYSTEMROOT") && typeof process.env["SystemRoot"] !== "undefined") {
         entries.push(`SYSTEMROOT=${process.env["SystemRoot"]}`);
     }
 
-    if (!hasEnvironmentKey(env, "LOCALAPPDATA") && typeof process.env["LOCALAPPDATA"] !== "undefined") {
+    if (!keys.has("LOCALAPPDATA") && typeof process.env["LOCALAPPDATA"] !== "undefined") {
         entries.push(`LOCALAPPDATA=${process.env["LOCALAPPDATA"]}`);
     }
 
@@ -109,9 +106,8 @@ const buildEnvironmentEntries = (env: Record<string, string | undefined>): strin
 
 const resolveSandboxShell = (shell: string): string => {
     const name = shellBaseName(shell);
-    const supported = SUPPORTED_SANDBOX_SHELLS.some((candidate) => candidate === name);
 
-    if (!supported) {
+    if (!SUPPORTED_SANDBOX_SHELLS.includes(name)) {
         throw new Error(`Unsupported shell for the MXC sandbox: ${shell}. Only cmd.exe and PowerShell are supported.`);
     }
 
@@ -186,9 +182,7 @@ const buildProcessCommandLine = (shell: string, command: string): string => {
 const quotePowerShell = (value: string): string => `'${value.replaceAll("'", "''")}'`;
 
 const buildLaunchCommand = (shell: string, executable: string, configPath: string): string => {
-    if (shellBaseName(shell) === "cmd") {
-        return `%${MXC_LAUNCH_ENV}%`;
-    }
+    if (shellBaseName(shell) === "cmd") return `%${MXC_LAUNCH_ENV}%`;
 
     if (isPowerShell(shell)) {
         return `& ${quotePowerShell(executable)} --config ${quotePowerShell(configPath)}; exit $LASTEXITCODE`;
