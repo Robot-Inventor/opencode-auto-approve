@@ -1,5 +1,13 @@
 # opencode-auto-approve
 
+## 0.8.4
+
+### Patch Changes
+
+- [#75](https://github.com/Robot-Inventor/opencode-auto-approve/pull/75) [`9ff0d12`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/9ff0d12c0ebe3a4e6bf379462c213988ea3a2db5) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - refactor: refactor the codebase
+
+- [#72](https://github.com/Robot-Inventor/opencode-auto-approve/pull/72) [`f3b106c`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/f3b106c000fcd3a3ea07284db01dbfab2877887d) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - fix: block hard-link bypass of sandbox path rules
+
 ## 0.8.3
 
 ### Patch Changes
