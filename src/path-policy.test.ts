@@ -114,6 +114,7 @@ describe("isPathAllowed", () => {
     const root = path.resolve(os.tmpdir(), "sandbox-policy-sample");
     const policy: SandboxPathPolicy = {
         deniedPaths: [path.join(root, "readwrite", "denied")],
+        hardLinkedPaths: [],
         readonlyPaths: [path.join(root, "readonly"), path.join(root, "readwrite", "readonly-child")],
         readwritePaths: [path.join(root, "readwrite")],
         writeProtectedPaths: []

@@ -83,6 +83,7 @@ const createFixture = (): Fixture => {
 
     const policy: SandboxPathPolicy = {
         deniedPaths: [deniedDirectory],
+        hardLinkedPaths: [],
         readonlyPaths: [readonlyDirectory],
         readwritePaths: [workspace],
         writeProtectedPaths: []
