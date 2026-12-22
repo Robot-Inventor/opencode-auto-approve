@@ -6,7 +6,6 @@ import {
     createTempWorkspace,
     runPrepared
 } from "./sandbox-test-helpers";
-import { MXC_CONFIG_ENV, MXC_LAUNCH_ENV } from "./mxc";
 import { describe, expect, test } from "vitest";
 import { createMxcRuntime } from "./sandbox";
 import fs from "node:fs";
@@ -14,6 +13,8 @@ import os from "node:os";
 import path from "node:path";
 import { type } from "arktype";
 
+const MXC_CONFIG_ENV = "OPENCODE_AUTO_APPROVE_MXC_CONFIG";
+const MXC_LAUNCH_ENV = "OPENCODE_AUTO_APPROVE_MXC_LAUNCH";
 const supportedPlatform = process.platform === "win32" || process.platform === "linux" ? test : test.skip;
 const isWindows = process.platform === "win32";
 

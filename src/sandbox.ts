@@ -14,7 +14,6 @@ import { platform } from "./platform";
 import { randomUUID } from "node:crypto";
 
 const NO_TIMEOUT_MS = 0;
-const NO_HARD_LINKED_PATHS = 0;
 
 interface ShellCreateEvent {
     command: string;
@@ -28,7 +27,7 @@ interface SandboxCommandInput {
     args: string[];
     cwd: string;
     executable: string;
-    onStdoutLine?: (line: string) => boolean;
+    onStdoutLine?: ((line: string) => boolean) | undefined;
     signal: AbortSignal;
     timeoutMs: number;
 }
@@ -55,76 +54,63 @@ interface JobConfigInput {
     policies: SandboxPolicies;
 }
 
-const createCurrentPolicies = (context: PrepareContext): SandboxPolicies => {
-    const refreshed = refreshSandboxPathPolicy(context.pathPolicy, context.workspace);
-
-    if (refreshed.hardLinkedPaths.length !== NO_HARD_LINKED_PATHS) {
-        throw new Error(
-            `Blocked by sandbox: ${refreshed.hardLinkedPaths.join(", ")} can be reached through additional hard links ` +
-                "that path-based rules cannot cover. Remove the extra hard links or replace the files with independent copies."
-        );
-    }
-
-    return createPolicies(refreshed, context.options);
-};
-
-const createSearchPolicies = (context: PrepareContext): SandboxPolicies =>
-    createPolicies(createSearchPathPolicy(context.pathPolicy, context.runtimeDirectory), context.options);
-
 const removeJobFile = (configPath: string): void => {
     fs.rmSync(configPath, { force: true });
 };
 
-const createJobConfig = ({ commandLine, cwd, env, policies }: JobConfigInput): Record<string, unknown> => ({
-    ...platform.sandbox.createBackendConfig(policies.capabilities),
-    containment: platform.sandbox.containment,
-    filesystem: {
-        deniedPaths: policies.deniedPaths,
-        readonlyPaths: policies.readonlyPaths,
-        readwritePaths: policies.readwritePaths
-    },
-    lifecycle: {
-        destroyOnExit: true
-    },
-    network: policies.network,
-    process: {
-        commandLine,
-        cwd,
-        env,
-        inheritDefaultEnv: true,
-        timeout: NO_TIMEOUT_MS
-    },
-    version: MXC_VERSION
-});
+const createJobPath = (runtimeDirectory: string): string => path.join(runtimeDirectory, `job-${randomUUID()}.json`);
+
+const writeJobConfig = (configPath: string, input: JobConfigInput): void => {
+    const config: Record<string, unknown> = {
+        ...platform.sandbox.createBackendConfig(input.policies.capabilities),
+        containment: platform.sandbox.containment,
+        filesystem: {
+            deniedPaths: input.policies.deniedPaths,
+            readonlyPaths: input.policies.readonlyPaths,
+            readwritePaths: input.policies.readwritePaths
+        },
+        lifecycle: {
+            destroyOnExit: true
+        },
+        network: input.policies.network,
+        process: {
+            commandLine: input.commandLine,
+            cwd: input.cwd,
+            env: input.env,
+            inheritDefaultEnv: true,
+            timeout: NO_TIMEOUT_MS
+        },
+        version: MXC_VERSION
+    };
+
+    fs.writeFileSync(configPath, JSON.stringify(config), "utf8");
+};
 
 const createRun =
     (context: PrepareContext): MxcRuntime["run"] =>
     async (input) => {
-        const configPath = path.join(context.runtimeDirectory, `job-${randomUUID()}.json`);
-        const commandLine = platform.shell.buildArgvCommandLine(input.executable, input.args);
-
-        const config = createJobConfig({
-            commandLine,
-            cwd: path.resolve(context.workspace, input.cwd),
-            env: platform.sandbox.buildEnvironmentEntries(process.env),
-            policies: createSearchPolicies(context)
-        });
+        const configPath = createJobPath(context.runtimeDirectory);
+        const policies = createPolicies(
+            createSearchPathPolicy(context.pathPolicy, context.runtimeDirectory),
+            context.options
+        );
 
         try {
-            fs.writeFileSync(configPath, JSON.stringify(config), "utf8");
+            writeJobConfig(configPath, {
+                commandLine: platform.shell.buildArgvCommandLine(input.executable, input.args),
+                cwd: path.resolve(context.workspace, input.cwd),
+                env: platform.sandbox.buildEnvironmentEntries(process.env),
+                policies
+            });
 
             return await runHostProcess({
                 args: ["--config", configPath],
                 command: context.mxcExecutable,
                 cwd: context.workspace,
                 env: process.env,
+                onStdoutLine: input.onStdoutLine,
                 signal: input.signal,
-                timeoutMs: input.timeoutMs,
-                ...(typeof input.onStdoutLine === "undefined"
-                    ? {}
-                    : {
-                          onStdoutLine: input.onStdoutLine
-                      })
+                timeoutMs: input.timeoutMs
             });
         } finally {
             removeJobFile(configPath);
@@ -134,21 +120,28 @@ const createRun =
 const createPrepare =
     (context: PrepareContext): ((event: ShellCreateEvent) => void) =>
     (event) => {
-        const id = randomUUID();
-        const configPath = path.join(context.runtimeDirectory, `job-${id}.json`);
+        const configPath = createJobPath(context.runtimeDirectory);
 
         try {
             const cwd = path.resolve(context.workspace, event.cwd);
             const commandShell = platform.shell.resolveSandboxShell(event.shell);
             const commandLine = platform.shell.buildProcessCommandLine(commandShell, event.command);
-            const config = createJobConfig({
+            const refreshed = refreshSandboxPathPolicy(context.pathPolicy, context.workspace);
+
+            if (refreshed.hardLinkedPaths.length) {
+                throw new Error(
+                    `Blocked by sandbox: ${refreshed.hardLinkedPaths.join(", ")} can be reached through additional hard links ` +
+                        "that path-based rules cannot cover. Remove the extra hard links or replace the files with independent copies."
+                );
+            }
+
+            writeJobConfig(configPath, {
                 commandLine,
                 cwd,
                 env: platform.sandbox.buildEnvironmentEntries(event.env),
-                policies: createCurrentPolicies(context)
+                policies: createPolicies(refreshed, context.options)
             });
 
-            fs.writeFileSync(configPath, JSON.stringify(config), "utf8");
             event.env[MXC_CONFIG_ENV] = configPath;
             platform.shell.applyLaunchEnvironment?.({
                 configPath,
@@ -193,7 +186,6 @@ const createMxcRuntime = (workspaceInput: string, options: SandboxOptions, confi
 
     const prepare = createPrepare(context);
     const run = createRun(context);
-
     let disposed = false;
 
     const dispose = (): void => {

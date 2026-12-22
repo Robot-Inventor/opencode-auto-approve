@@ -4,23 +4,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { platform } from "./platform";
 
-type NetworkPolicy =
-    | {
-          egress: {
-              default: "allow";
-          };
-          ingress: {
-              default: "deny";
-          };
-      }
-    | {
-          egress: {
-              default: "deny";
-          };
-          ingress: {
-              default: "deny";
-          };
-      };
+interface NetworkPolicy {
+    egress: {
+        default: "allow" | "deny";
+    };
+    ingress: {
+        default: "deny";
+    };
+}
 
 interface SandboxPolicies {
     capabilities: string[];
@@ -33,38 +24,25 @@ interface SandboxPolicies {
 const hasExistingParent = (value: string): boolean =>
     fs.statSync(path.dirname(path.resolve(value)), { throwIfNoEntry: false })?.isDirectory() === true;
 
-const selectPaths = (paths: string[], predicate: (value: string) => boolean, keepMissing: boolean): string[] =>
-    keepMissing ? paths.filter(predicate) : paths.filter((value) => fs.existsSync(value));
-
 const createPolicies = (pathPolicy: SandboxPathPolicy, options: SandboxOptions): SandboxPolicies => {
-    const capabilities = options.network === "allow" ? ["internetClient"] : [];
-    const network: NetworkPolicy =
-        options.network === "allow"
-            ? {
-                  egress: {
-                      default: "allow"
-                  },
-                  ingress: {
-                      default: "deny"
-                  }
-              }
-            : {
-                  egress: {
-                      default: "deny"
-                  },
-                  ingress: {
-                      default: "deny"
-                  }
-              };
-
+    const allowNetwork = options.network === "allow";
     const keepMissing = platform.sandbox.allowMissingFilesystemPaths;
+    const selectPaths = (paths: string[], predicate: (value: string) => boolean): string[] =>
+        paths.filter((value) => (keepMissing ? predicate(value) : fs.existsSync(value)));
 
     return {
-        capabilities,
-        deniedPaths: selectPaths(pathPolicy.deniedPaths, hasExistingParent, keepMissing),
-        network,
-        readonlyPaths: selectPaths(pathPolicy.readonlyPaths, () => true, keepMissing),
-        readwritePaths: selectPaths(pathPolicy.readwritePaths, () => true, keepMissing)
+        capabilities: allowNetwork ? ["internetClient"] : [],
+        deniedPaths: selectPaths(pathPolicy.deniedPaths, hasExistingParent),
+        network: {
+            egress: {
+                default: allowNetwork ? "allow" : "deny"
+            },
+            ingress: {
+                default: "deny"
+            }
+        },
+        readonlyPaths: selectPaths(pathPolicy.readonlyPaths, () => true),
+        readwritePaths: selectPaths(pathPolicy.readwritePaths, () => true)
     };
 };
 

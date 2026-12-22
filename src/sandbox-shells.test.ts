@@ -1,11 +1,11 @@
 import { type MxcRuntime, createMxcRuntime } from "./sandbox";
 import { SUCCESS_EXIT_CODE, TEST_CONFIG_DIRECTORY, createEvent, runPrepared } from "./sandbox-test-helpers";
 import { describe, expect, test } from "vitest";
-import { MXC_CONFIG_ENV } from "./mxc";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+const MXC_CONFIG_ENV = "OPENCODE_AUTO_APPROVE_MXC_CONFIG";
 const windowsOnly = process.platform === "win32" ? test : test.skip;
 const linuxOnly = process.platform === "linux" ? test : test.skip;
 const supportedPlatform = process.platform === "win32" || process.platform === "linux" ? test : test.skip;

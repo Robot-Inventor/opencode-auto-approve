@@ -5,35 +5,12 @@ import type { ToolResponse } from "./unsandboxed-background";
 type ContextErrorDetail = "compacted" | "invalid_context" | "missing_target" | "unavailable";
 
 type ReviewFailure =
-    | {
-          body: string;
-          reason: "http_error";
-          status: number;
-      }
-    | {
-          body: string;
-          reason: "invalid_json" | "model_mismatch" | "schema_mismatch";
-      }
-    | {
-          reason: "network_error" | "timeout";
-      }
-    | {
-          detail: ContextErrorDetail;
-          reason: "context_error";
-      };
+    | { body: string; reason: "http_error"; status: number }
+    | { body: string; reason: "invalid_json" | "model_mismatch" | "schema_mismatch" }
+    | { reason: "network_error" | "timeout" }
+    | { detail: ContextErrorDetail; reason: "context_error" };
 
-interface ReviewSuccessRecord {
-    decision: Decision;
-    ok: true;
-    response: unknown;
-}
-
-interface ReviewFailureRecord {
-    failure: ReviewFailure;
-    ok: false;
-}
-
-type ReviewRecord = ReviewFailureRecord | ReviewSuccessRecord;
+type ReviewRecord = { decision: Decision; ok: true; response: unknown } | { failure: ReviewFailure; ok: false };
 
 interface ReviewLog {
     record(sessionID: string, toolCallID: string, record: ReviewRecord): void;
@@ -42,14 +19,13 @@ interface ReviewLog {
 
 const createReviewLog = (): ReviewLog => {
     const records = new Map<string, ReviewRecord>();
-    const keyOf = (sessionID: string, toolCallID: string): string => JSON.stringify([sessionID, toolCallID]);
 
     return {
         record: (sessionID, toolCallID, record): void => {
-            records.set(keyOf(sessionID, toolCallID), record);
+            records.set(JSON.stringify([sessionID, toolCallID]), record);
         },
         take: (sessionID, toolCallID): ReviewRecord | undefined => {
-            const key = keyOf(sessionID, toolCallID);
+            const key = JSON.stringify([sessionID, toolCallID]);
             const record = records.get(key);
 
             records.delete(key);
@@ -82,10 +58,7 @@ const attachReviewToError = (error: unknown, review: ReviewRecord | undefined): 
         return new ToolError({
             error: error.error,
             message: error.message,
-            metadata: {
-                ...error.metadata,
-                ...metadata
-            }
+            metadata: { ...error.metadata, ...metadata }
         });
     }
 

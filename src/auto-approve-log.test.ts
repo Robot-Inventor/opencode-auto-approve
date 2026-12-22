@@ -8,7 +8,7 @@ import {
 } from "./auto-approve-test-helpers";
 import { createJsonResponse, createRawJsonResponse } from "./fetch-test-helpers";
 import { describe, expect, test } from "vitest";
-import { JEV_MODEL } from "./jev-policy";
+import { EXPECTED_JEV_MODEL } from "./jev-client-test-helpers";
 import type { SessionContextMessage } from "./review-context";
 
 const SESSION_ID = "ses_1";
@@ -156,7 +156,7 @@ describe("auto-approve review failure logging", () => {
 
         const invalidBody = {
             answers: {},
-            model: JEV_MODEL
+            model: EXPECTED_JEV_MODEL
         } as const;
 
         const schemaMismatch = await runSingleEvent({

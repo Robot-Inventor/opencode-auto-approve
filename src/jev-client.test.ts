@@ -1,5 +1,14 @@
 /* eslint-disable eslint-core-js/camelcase */
 import {
+    EXPECTED_JEV_ENDPOINT,
+    EXPECTED_JEV_MODEL,
+    EXPECTED_REVIEW_QUESTIONS,
+    createBody,
+    createInvalidBodies,
+    createNonFiniteBodies,
+    createState
+} from "./jev-client-test-helpers";
+import {
     type FetchCall,
     TEST_KEY,
     createFetch,
@@ -7,8 +16,6 @@ import {
     createRawJsonResponse,
     parseRequestBody
 } from "./fetch-test-helpers";
-import { JEV_ENDPOINT, JEV_MODEL, REVIEW_QUESTIONS } from "./jev-policy";
-import { createBody, createInvalidBodies, createNonFiniteBodies, createState } from "./jev-client-test-helpers";
 import { describe, expect, test } from "vitest";
 import { requestJevReview } from "./jev-client";
 
@@ -58,7 +65,7 @@ describe("requestJevReview transport", () => {
 
         if (typeof call === "undefined") throw new Error("fetch was not called");
 
-        expect(call.input).toBe(JEV_ENDPOINT);
+        expect(call.input).toBe(EXPECTED_JEV_ENDPOINT);
         expect(call.init?.method).toBe("POST");
         expect(new Headers(call.init?.headers).get("Authorization")).toBe(`Bearer ${TEST_KEY}`);
         expect(new Headers(call.init?.headers).get("Content-Type")).toBe("application/json");
@@ -66,9 +73,9 @@ describe("requestJevReview transport", () => {
 
         const body = parseRequestBody(call.init);
 
-        expect(body["model"]).toBe(JEV_MODEL);
+        expect(body["model"]).toBe(EXPECTED_JEV_MODEL);
         expect(body["state"]).toEqual(state);
-        expect(body["questions"]).toEqual(REVIEW_QUESTIONS);
+        expect(body["questions"]).toEqual(EXPECTED_REVIEW_QUESTIONS);
     });
 });
 
@@ -112,7 +119,7 @@ describe("requestJevReview result validation", () => {
         const wrongModelText = JSON.stringify(wrongModelBody);
         const schemaMismatchBody = {
             answers: {},
-            model: JEV_MODEL
+            model: EXPECTED_JEV_MODEL
         } as const;
 
         const schemaMismatchText = JSON.stringify(schemaMismatchBody);

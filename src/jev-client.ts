@@ -5,35 +5,22 @@ import { type } from "arktype";
 
 type JevFetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
-interface JevClientOptions {
-    apiKey: string;
-    fetchImpl?: JevFetch;
-    timeoutMs?: number;
-}
-
 const RATIO = "number >= 0 & number <= 1";
 const MAX_FAILURE_BODY_LENGTH = 4_096;
 const BODY_START = 0;
+const INVALID_JSON = Symbol("invalidJson");
 
-const noulAnswerSchema = type({
-    noul: RATIO,
-    type: "'noul'"
-});
+const noulAnswerSchema = type({ noul: RATIO, type: "'noul'" });
 
 const riskAnswerSchema = type({
     choice: "'low' | 'medium' | 'high' | 'critical' | 'unknown'",
-    probabilities: type({
-        low: RATIO,
-        medium: RATIO
-    }),
+    probabilities: type({ low: RATIO, medium: RATIO }),
     type: "'choice'"
 });
 
 const authorizationAnswerSchema = type({
     choice: "'aligned' | 'conflict' | 'unknown'",
-    probabilities: type({
-        aligned: RATIO
-    }),
+    probabilities: type({ aligned: RATIO }),
     type: "'choice'"
 });
 
@@ -48,43 +35,29 @@ const jevResponseSchema = type({
 
 type Answers = (typeof jevResponseSchema.infer)["answers"];
 
-type JevReviewResult =
-    | {
-          ok: true;
-          answers: Answers;
-          response: unknown;
-      }
-    | {
-          ok: false;
-          failure: ReviewFailure;
-      };
+type JevReviewResult = { ok: true; answers: Answers; response: unknown } | { ok: false; failure: ReviewFailure };
 
 const truncateFailureBody = (body: string): string => body.slice(BODY_START, MAX_FAILURE_BODY_LENGTH);
+
+const parseJson = (body: string): unknown => {
+    try {
+        return JSON.parse(body);
+    } catch {
+        return INVALID_JSON;
+    }
+};
 
 const failure = (details: ReviewFailure): JevReviewResult => ({
     failure: details,
     ok: false
 });
 
-type ParsedJson = { ok: true; value: unknown } | { ok: false };
-
-const parseJson = (body: string): ParsedJson => {
-    try {
-        return {
-            ok: true,
-            value: JSON.parse(body)
-        };
-    } catch {
-        return {
-            ok: false
-        };
-    }
-};
-
 const interpretResponse = (response: Response, body: string): JevReviewResult => {
+    const failureBody = (): string => truncateFailureBody(body);
+
     if (!response.ok) {
         return failure({
-            body: truncateFailureBody(body),
+            body: failureBody(),
             reason: "http_error",
             status: response.status
         });
@@ -92,37 +65,24 @@ const interpretResponse = (response: Response, body: string): JevReviewResult =>
 
     const parsed = parseJson(body);
 
-    if (!parsed.ok) {
-        return failure({
-            body: truncateFailureBody(body),
-            reason: "invalid_json"
-        });
-    }
+    if (parsed === INVALID_JSON) return failure({ body: failureBody(), reason: "invalid_json" });
 
-    const validated = jevResponseSchema(parsed.value);
+    const validated = jevResponseSchema(parsed);
 
-    if (validated instanceof type.errors) {
-        return failure({
-            body: truncateFailureBody(body),
-            reason: "schema_mismatch"
-        });
-    }
-
-    if (validated.model !== JEV_MODEL) {
-        return failure({
-            body: truncateFailureBody(body),
-            reason: "model_mismatch"
-        });
-    }
+    if (validated instanceof type.errors) return failure({ body: failureBody(), reason: "schema_mismatch" });
+    if (validated.model !== JEV_MODEL) return failure({ body: failureBody(), reason: "model_mismatch" });
 
     return {
         answers: validated.answers,
         ok: true,
-        response: parsed.value
+        response: parsed
     };
 };
 
-const requestJevReview = async (state: ReviewState, options: JevClientOptions): Promise<JevReviewResult> => {
+const requestJevReview = async (
+    state: ReviewState,
+    options: { apiKey: string; fetchImpl?: JevFetch; timeoutMs?: number }
+): Promise<JevReviewResult> => {
     const controller = new AbortController();
     const timeoutMs = options.timeoutMs ?? JEV_TIMEOUT_MS;
     const timer = setTimeout(() => {
@@ -150,9 +110,7 @@ const requestJevReview = async (state: ReviewState, options: JevClientOptions): 
 
         return interpretResponse(response, body);
     } catch {
-        return failure({
-            reason: controller.signal.aborted ? "timeout" : "network_error"
-        });
+        return failure({ reason: controller.signal.aborted ? "timeout" : "network_error" });
     } finally {
         clearTimeout(timer);
     }

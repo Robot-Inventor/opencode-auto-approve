@@ -133,7 +133,8 @@ describe("platform paths", () => {
         vi.resetModules();
 
         try {
-            const { linuxPaths } = await import("./platform/linux-paths");
+            const { platform: reloadedPlatform } = await import("./platform");
+            const { paths: linuxPaths } = reloadedPlatform;
 
             expect(linuxPaths.credentialDeniedHomePaths()).toEqual(
                 expect.arrayContaining([

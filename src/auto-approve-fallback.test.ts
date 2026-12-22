@@ -10,7 +10,7 @@ import {
 } from "./auto-approve-test-helpers";
 import { describe, expect, test } from "vitest";
 import { COMMAND } from "./review-context-test-helpers";
-import { JEV_MODEL } from "./jev-policy";
+import { EXPECTED_JEV_MODEL } from "./jev-client-test-helpers";
 import { createJsonResponse } from "./fetch-test-helpers";
 
 interface PermissionRun {
@@ -55,7 +55,7 @@ describe("auto-approve network and response fallbacks", () => {
                         Promise.resolve(
                             createJsonResponse({
                                 answers: {},
-                                model: JEV_MODEL
+                                model: EXPECTED_JEV_MODEL
                             })
                         )
                 }

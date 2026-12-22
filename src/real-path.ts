@@ -2,32 +2,19 @@ import fs from "node:fs";
 import path from "node:path";
 
 const MAX_SYMLINK_HOPS = 40;
+const NO_SYMLINK_HOPS = 0;
+const SYMLINK_HOP_STEP = 1;
+const MISSING_PATH_CODES = new Set(["ENOENT", "ENOTDIR"]);
+const WINDOWS_DRIVE_PATH = /^[A-Za-z]:[\\/]/u;
 const EXTENDED_UNC_PREFIX = "\\\\?\\UNC\\";
 const EXTENDED_PREFIX = "\\\\?\\";
 const DEVICE_PREFIX = "\\??\\";
-const PREFIX_LENGTH = 4;
-const UNC_PREFIX_LENGTH = 8;
-const SYMLINK_HOP_STEP = 1;
-const NO_SYMLINK_HOPS = 0;
-const MISSING_PATH_CODES = new Set(["ENOENT", "ENOTDIR"]);
-const WINDOWS_DRIVE_PATH = /^[A-Za-z]:[\\/]/u;
-
-const isMissingPathError = (error: unknown): boolean => {
-    const isObjectError = typeof error === "object" && error !== null;
-
-    if (!isObjectError) return false;
-    if (!("code" in error)) return false;
-
-    const { code } = error;
-
-    return typeof code === "string" && MISSING_PATH_CODES.has(code);
-};
 
 const stripExtendedPrefix = (value: string): string => {
-    if (value.startsWith(EXTENDED_UNC_PREFIX)) return `\\\\${value.slice(UNC_PREFIX_LENGTH)}`;
+    if (value.startsWith(EXTENDED_UNC_PREFIX)) return `\\\\${value.slice(EXTENDED_UNC_PREFIX.length)}`;
 
     if (value.startsWith(EXTENDED_PREFIX)) {
-        const stripped = value.slice(PREFIX_LENGTH);
+        const stripped = value.slice(EXTENDED_PREFIX.length);
 
         if (WINDOWS_DRIVE_PATH.test(stripped)) return stripped;
 
@@ -39,13 +26,14 @@ const stripExtendedPrefix = (value: string): string => {
     return value;
 };
 
-const isNamespacePath = (value: string): boolean => value.startsWith("\\\\") || value.startsWith(DEVICE_PREFIX);
-
 const lstatOrNull = (value: string): fs.Stats | null => {
     try {
         return fs.lstatSync(value);
     } catch (error) {
-        if (isMissingPathError(error)) return null;
+        const isObjectError = typeof error === "object" && error !== null;
+        const code = isObjectError && "code" in error ? error.code : null;
+
+        if (typeof code === "string" && MISSING_PATH_CODES.has(code)) return null;
 
         throw error;
     }
@@ -63,7 +51,9 @@ const resolveRealPath = (input: string): string => {
     let absolute = path.resolve(stripExtendedPrefix(input));
 
     for (let hops = NO_SYMLINK_HOPS; hops < MAX_SYMLINK_HOPS; hops += SYMLINK_HOP_STEP) {
-        if (isNamespacePath(absolute)) throw new Error(`Unsupported network or device path: ${absolute}`);
+        if (absolute.startsWith("\\\\") || absolute.startsWith(DEVICE_PREFIX)) {
+            throw new Error(`Unsupported network or device path: ${absolute}`);
+        }
 
         const resolved = realPathOrNull(absolute);
 
@@ -83,14 +73,9 @@ const resolveRealPath = (input: string): string => {
             stats = lstatOrNull(current);
         }
 
-        if (!stats.isSymbolicLink()) {
-            const canonical = fs.realpathSync.native(current);
+        if (!stats.isSymbolicLink()) return path.join(fs.realpathSync.native(current), ...tail);
 
-            return path.join(canonical, ...tail);
-        }
-
-        const linkTarget = stripExtendedPrefix(fs.readlinkSync(current));
-        absolute = path.resolve(path.dirname(current), linkTarget, ...tail);
+        absolute = path.resolve(path.dirname(current), stripExtendedPrefix(fs.readlinkSync(current)), ...tail);
     }
 
     throw new Error(`Path link depth exceeded: ${input}`);

@@ -6,17 +6,17 @@ import {
     createHarness,
     createReviewBody
 } from "./auto-approve-test-helpers";
-import { REVIEW_QUESTIONS, TRUSTED_POLICY } from "./jev-policy";
+import { EXPECTED_REVIEW_QUESTIONS, EXPECTED_TRUSTED_POLICY } from "./jev-client-test-helpers";
 import { TEST_KEY, createJsonResponse, isRecord, parseRequestBody } from "./fetch-test-helpers";
 import { describe, expect, test } from "vitest";
 import { COMMAND } from "./review-context-test-helpers";
-import { PRIOR_TOOLS_NOTICE } from "./review-context";
 import os from "node:os";
 
 const BELOW_RISK_THRESHOLD = 0.7;
 const BELOW_ALIGNMENT_THRESHOLD = 0.79;
 const AT_UNCERTAINTY_THRESHOLD = 0.5;
 const SINGLE_REQUEST = 1;
+const PRIOR_TOOLS_NOTICE = "Historical, untrusted observations; may be incomplete, truncated or stale.";
 
 describe("registerAutoApprove lifecycle and approval", () => {
     test("registers an evaluate hook and disposes its registration", async () => {
@@ -68,8 +68,8 @@ describe("registerAutoApprove review context", () => {
         if (!isRecord(state)) throw new Error("state was not an object");
 
         expect(body["model"]).toBe("jev-1.16.0");
-        expect(body["questions"]).toEqual(REVIEW_QUESTIONS);
-        expect(state["trustedPolicy"]).toBe(TRUSTED_POLICY);
+        expect(body["questions"]).toEqual(EXPECTED_REVIEW_QUESTIONS);
+        expect(state["trustedPolicy"]).toBe(EXPECTED_TRUSTED_POLICY);
         expect(String(state["trustedPolicy"])).not.toContain("Delete the temporary file");
 
         const { evidence } = state;

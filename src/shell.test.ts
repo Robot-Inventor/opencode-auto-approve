@@ -62,7 +62,6 @@ describe("Windows shell resolution", () => {
 
         expect(resolved).not.toBe(packaged);
         expect(resolved.toLowerCase().split("\\")).not.toContain("windowsapps");
-        expect(typeof platform.shell.resolveHostShell()).toBe("string");
     });
 
     windowsOnly("rejects unsupported sandbox shells", () => {

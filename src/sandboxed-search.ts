@@ -1,32 +1,29 @@
 import {
-    type GlobCollectorState,
-    type GrepCollectorState,
-    collectGlobLine,
-    collectGrepLine,
-    runRipgrep
-} from "./ripgrep-runner";
-import {
-    type GlobInput,
-    type GrepInput,
+    type CollectorState,
+    type SearchEntry,
+    type SearchMatch,
     buildGlobArgs,
     buildGrepArgs,
+    collectGlobLine,
+    collectGrepLine,
     parseGlobInput,
     parseGrepInput,
     resolveSearchPath
-} from "./search-input";
-import { renderGlobEntries, renderGrepMatches } from "./search-render";
+} from "./search";
+import { type ValidateExitOptions, renderGlobEntries, renderGrepMatches, validateExit } from "./search-render";
+import { isPathWithin, resolveRealPath } from "./path-utils";
 import type { Context } from "@opencode/plugin/promise/plugin";
+import type { HostProcessResult } from "./host-process";
 import type { MxcRuntime } from "./sandbox";
 import type { ToolContext } from "@opencode/plugin/promise/tool";
-import { isAlwaysBlockedPathPair } from "./sensitive-paths";
+import { isAlwaysBlockedPath } from "./sensitive-paths";
 import path from "node:path";
-import { resolveRealPath } from "./path-policy";
+import { platform } from "./platform";
 
+const SEARCH_TIMEOUT_MS = 30_000;
+const MILLISECONDS_PER_SECOND = 1000;
 const DEFAULT_PATH = ".";
-const NO_OUTPUT_COUNT = 0;
-const PARENT_DIRECTORY = "..";
 const WINDOWS_SEPARATOR = "\\";
-const POSIX_SEPARATOR = "/";
 
 interface SearchDependencies {
     ctx: Context;
@@ -41,45 +38,45 @@ interface SearchToolResult {
     output: unknown;
 }
 
-const isWithin = (root: string, target: string): boolean => {
-    const relative = path.relative(root, target);
-    const startsWithParent = relative === PARENT_DIRECTORY || relative.startsWith(`${PARENT_DIRECTORY}${path.sep}`);
+type RipgrepOptions = ValidateExitOptions & { args: string[]; onStdoutLine: (line: string) => boolean };
 
-    return relative === "" || (!path.isAbsolute(relative) && !startsWithParent);
-};
+interface SearchRunOptions<T> {
+    action: "glob" | "grep";
+    args: (target: string) => string[];
+    collect: (state: CollectorState<T>, line: string) => boolean;
+    globErrorLabel: "include" | "pattern";
+    input: { limit: number; path: string | null; pattern: string };
+    metadata: Record<string, unknown>;
+}
 
-const internalRoots = (ctx: Context): string[] => {
-    const directory = resolveRealPath(path.resolve(ctx.location.directory));
-    const projectDirectory = resolveRealPath(path.resolve(ctx.location.project.directory));
-    const projectRoot = path.parse(projectDirectory).root;
-    const isFilesystemRoot = projectDirectory.toLowerCase() === projectRoot.toLowerCase();
-
-    return isFilesystemRoot ? [directory] : [directory, projectDirectory];
-};
+const toolSource = (context: ToolContext): { id: string; messageID: string; type: "tool" } => ({
+    id: context.id,
+    messageID: context.messageID,
+    type: "tool"
+});
 
 const assertAllowedSearchTarget = (target: string, dependencies: SearchDependencies): string => {
     const absoluteTarget = path.resolve(target);
     const resolved = resolveRealPath(absoluteTarget);
-    const blocked = isAlwaysBlockedPathPair({
-        realWorkspace: dependencies.realWorkspace,
-        requested: absoluteTarget,
-        resolved,
-        workspace: dependencies.workspace
-    });
+    const blocked =
+        isAlwaysBlockedPath(absoluteTarget, dependencies.workspace) ||
+        isAlwaysBlockedPath(resolved, dependencies.realWorkspace);
 
-    if (blocked) {
-        throw new Error(`Blocked by sandbox: access to ${absoluteTarget} is not allowed.`);
-    }
+    if (blocked) throw new Error(`Blocked by sandbox: access to ${absoluteTarget} is not allowed.`);
 
     return resolved;
 };
 
 const assertExternalPermission = async (ctx: Context, context: ToolContext, target: string): Promise<void> => {
-    const isInternal = internalRoots(ctx).some((root) => isWithin(root, target));
+    const directory = resolveRealPath(path.resolve(ctx.location.directory));
+    const projectDirectory = resolveRealPath(path.resolve(ctx.location.project.directory));
+    const projectRoot = path.parse(projectDirectory).root;
+    const roots =
+        projectDirectory.toLowerCase() === projectRoot.toLowerCase() ? [directory] : [directory, projectDirectory];
 
-    if (isInternal) return;
+    if (roots.some((root) => isPathWithin(root, target))) return;
 
-    const resource = path.join(target, "*").replaceAll(WINDOWS_SEPARATOR, POSIX_SEPARATOR);
+    const resource = path.join(target, "*").replaceAll(WINDOWS_SEPARATOR, "/");
 
     await ctx.permission.assert({
         action: "external_directory",
@@ -87,15 +84,79 @@ const assertExternalPermission = async (ctx: Context, context: ToolContext, targ
         resources: [resource],
         save: [resource],
         sessionID: context.sessionID,
-        source: {
-            id: context.id,
-            messageID: context.messageID,
-            type: "tool"
-        }
+        source: toolSource(context)
     });
 };
 
-const assertGrepPermission = async (ctx: Context, input: GrepInput, context: ToolContext): Promise<void> => {
+const runRipgrep = async (
+    dependencies: SearchDependencies,
+    context: ToolContext,
+    options: RipgrepOptions
+): Promise<HostProcessResult> => {
+    const { args, displayPath, globErrorLabel, hasOutput, onStdoutLine } = options;
+    const { runtime, realWorkspace: cwd } = dependencies;
+    const { signal } = context;
+    const executable = platform.shell.resolveRipgrepExecutable();
+    const result = await runtime.run({ args, cwd, executable, onStdoutLine, signal, timeoutMs: SEARCH_TIMEOUT_MS });
+
+    if (result.cancelled) throw new Error("Search cancelled.");
+
+    if (result.timedOut) {
+        throw new Error(
+            `Search timed out after ${String(SEARCH_TIMEOUT_MS / MILLISECONDS_PER_SECOND)} seconds. Consider using a more specific path or pattern.`
+        );
+    }
+
+    if (!result.stoppedEarly) {
+        validateExit(result, { displayPath, globErrorLabel, hasOutput });
+    }
+
+    return result;
+};
+
+const executeSearch = async <T>(
+    dependencies: SearchDependencies,
+    context: ToolContext,
+    options: SearchRunOptions<T>
+): Promise<CollectorState<T>> => {
+    const target = resolveSearchPath(options.input, dependencies.workspace);
+    const resolvedTarget = assertAllowedSearchTarget(target, dependencies);
+
+    await assertExternalPermission(dependencies.ctx, context, resolvedTarget);
+    await dependencies.ctx.permission.assert({
+        action: options.action,
+        agent: context.agent,
+        metadata: options.metadata,
+        resources: [options.input.pattern],
+        save: ["*"],
+        sessionID: context.sessionID,
+        source: toolSource(context)
+    });
+
+    const state: CollectorState<T> = {
+        items: [],
+        limit: options.input.limit,
+        truncated: false,
+        workspace: dependencies.realWorkspace
+    };
+
+    await runRipgrep(dependencies, context, {
+        args: options.args(resolvedTarget),
+        displayPath: options.input.path ?? DEFAULT_PATH,
+        globErrorLabel: options.globErrorLabel,
+        hasOutput: () => Boolean(state.items.length),
+        onStdoutLine: (line) => options.collect(state, line)
+    });
+
+    return state;
+};
+
+const executeGrep = async (
+    dependencies: SearchDependencies,
+    rawInput: unknown,
+    context: ToolContext
+): Promise<SearchToolResult> => {
+    const input = parseGrepInput(rawInput);
     const metadata: Record<string, unknown> = {
         caseSensitive: input.caseSensitive,
         limit: input.limit,
@@ -111,22 +172,33 @@ const assertGrepPermission = async (ctx: Context, input: GrepInput, context: Too
         metadata["path"] = input.path;
     }
 
-    await ctx.permission.assert({
+    const state = await executeSearch<SearchMatch>(dependencies, context, {
         action: "grep",
-        agent: context.agent,
-        metadata,
-        resources: [input.pattern],
-        save: ["*"],
-        sessionID: context.sessionID,
-        source: {
-            id: context.id,
-            messageID: context.messageID,
-            type: "tool"
-        }
+        args: (target) => buildGrepArgs(input, target),
+        collect: collectGrepLine,
+        globErrorLabel: "include",
+        input,
+        metadata
     });
+
+    const rendered = renderGrepMatches(state.items, state.truncated, dependencies.realWorkspace);
+
+    return {
+        content: rendered.content,
+        metadata: {
+            matches: state.items.length,
+            truncated: rendered.truncated
+        },
+        output: state.items
+    };
 };
 
-const assertGlobPermission = async (ctx: Context, input: GlobInput, context: ToolContext): Promise<void> => {
+const executeGlob = async (
+    dependencies: SearchDependencies,
+    rawInput: unknown,
+    context: ToolContext
+): Promise<SearchToolResult> => {
+    const input = parseGlobInput(rawInput);
     const metadata: Record<string, unknown> = {
         hidden: input.hidden,
         limit: input.limit,
@@ -137,104 +209,22 @@ const assertGlobPermission = async (ctx: Context, input: GlobInput, context: Too
         metadata["path"] = input.path;
     }
 
-    await ctx.permission.assert({
+    const state = await executeSearch<SearchEntry>(dependencies, context, {
         action: "glob",
-        agent: context.agent,
-        metadata,
-        resources: [input.pattern],
-        save: ["*"],
-        sessionID: context.sessionID,
-        source: {
-            id: context.id,
-            messageID: context.messageID,
-            type: "tool"
-        }
-    });
-};
-
-const executeGrep = async (
-    dependencies: SearchDependencies,
-    rawInput: unknown,
-    context: ToolContext
-): Promise<SearchToolResult> => {
-    const input = parseGrepInput(rawInput);
-    const target = resolveSearchPath(input, dependencies.workspace);
-    const resolvedTarget = assertAllowedSearchTarget(target, dependencies);
-
-    await assertExternalPermission(dependencies.ctx, context, resolvedTarget);
-    await assertGrepPermission(dependencies.ctx, input, context);
-
-    const state: GrepCollectorState = {
-        cwd: dependencies.realWorkspace,
-        limit: input.limit,
-        matches: [],
-        realWorkspace: dependencies.realWorkspace,
-        truncated: false,
-        workspace: dependencies.realWorkspace
-    };
-
-    await runRipgrep({
-        args: buildGrepArgs(input, resolvedTarget),
-        cwd: dependencies.realWorkspace,
-        displayPath: input.path ?? DEFAULT_PATH,
-        globErrorLabel: "include",
-        hasOutput: () => state.matches.length > NO_OUTPUT_COUNT,
-        onStdoutLine: (line) => collectGrepLine(state, line),
-        runtime: dependencies.runtime,
-        signal: context.signal
-    });
-
-    const rendered = renderGrepMatches(state.matches, state.truncated, dependencies.realWorkspace);
-
-    return {
-        content: rendered.content,
-        metadata: {
-            matches: state.matches.length,
-            truncated: rendered.truncated
-        },
-        output: state.matches
-    };
-};
-
-const executeGlob = async (
-    dependencies: SearchDependencies,
-    rawInput: unknown,
-    context: ToolContext
-): Promise<SearchToolResult> => {
-    const input = parseGlobInput(rawInput);
-    const target = resolveSearchPath(input, dependencies.workspace);
-    const resolvedTarget = assertAllowedSearchTarget(target, dependencies);
-
-    await assertExternalPermission(dependencies.ctx, context, resolvedTarget);
-    await assertGlobPermission(dependencies.ctx, input, context);
-
-    const state: GlobCollectorState = {
-        cwd: dependencies.realWorkspace,
-        entries: [],
-        limit: input.limit,
-        realWorkspace: dependencies.realWorkspace,
-        truncated: false,
-        workspace: dependencies.realWorkspace
-    };
-
-    await runRipgrep({
-        args: buildGlobArgs(input, resolvedTarget),
-        cwd: dependencies.realWorkspace,
-        displayPath: input.path ?? DEFAULT_PATH,
+        args: (target) => buildGlobArgs(input, target),
+        collect: collectGlobLine,
         globErrorLabel: "pattern",
-        hasOutput: () => state.entries.length > NO_OUTPUT_COUNT,
-        onStdoutLine: (line) => collectGlobLine(state, line),
-        runtime: dependencies.runtime,
-        signal: context.signal
+        input,
+        metadata
     });
 
     return {
-        content: renderGlobEntries(state.entries, state.truncated, dependencies.realWorkspace),
+        content: renderGlobEntries(state.items, state.truncated, dependencies.realWorkspace),
         metadata: {
-            count: state.entries.length,
+            count: state.items.length,
             truncated: state.truncated
         },
-        output: state.entries
+        output: state.items
     };
 };
 

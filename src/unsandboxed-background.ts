@@ -138,55 +138,49 @@ const buildErrorNotification = (input: BackgroundWatchInput, error: unknown): Ba
     };
 };
 
-const sendNotification = (sendSynthetic: SendSynthetic, notification: BackgroundNotification): void => {
-    void sendSynthetic(notification).catch(() => null);
-};
-
 const createBackgroundCommandManager = (sendSynthetic: SendSynthetic): BackgroundCommandManager => {
     const activeStops = new Set<() => void>();
     let disposed = false;
 
     const watch: WatchBackground = (handle, timer, input) => {
-        const stop = (): void => {
+        const clearTimer = (): void => {
             if (timer !== null) {
                 clearTimeout(timer);
             }
+        };
 
+        const stop = (): void => {
+            clearTimer();
             handle.kill();
         };
 
-        const cleanup = (): void => {
-            if (timer !== null) {
-                clearTimeout(timer);
-            }
-
+        const settle = (): void => {
+            clearTimer();
             activeStops.delete(stop);
         };
 
         activeStops.add(stop);
+        void handle.result.then(
+            (result) => {
+                settle();
 
-        const onFulfilled = (result: CommandResult): void => {
-            cleanup();
+                if (disposed) {
+                    removeCommandOutput(handle.outputPath);
 
-            if (disposed) {
+                    return;
+                }
+
+                void sendSynthetic(buildSuccessNotification(input, result)).catch(() => null);
+            },
+            (error: unknown) => {
+                settle();
                 removeCommandOutput(handle.outputPath);
 
-                return;
+                if (disposed) return;
+
+                void sendSynthetic(buildErrorNotification(input, error)).catch(() => null);
             }
-
-            sendNotification(sendSynthetic, buildSuccessNotification(input, result));
-        };
-
-        const onRejected = (error: unknown): void => {
-            cleanup();
-            removeCommandOutput(handle.outputPath);
-
-            if (disposed) return;
-
-            sendNotification(sendSynthetic, buildErrorNotification(input, error));
-        };
-
-        void handle.result.then(onFulfilled, onRejected);
+        );
 
         if (disposed) {
             stop();
@@ -196,13 +190,11 @@ const createBackgroundCommandManager = (sendSynthetic: SendSynthetic): Backgroun
     const dispose = (): void => {
         disposed = true;
 
-        const stops = Array.from(activeStops);
-
-        activeStops.clear();
-
-        for (const stop of stops) {
+        for (const stop of activeStops) {
             stop();
         }
+
+        activeStops.clear();
     };
 
     return {
