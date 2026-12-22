@@ -108,7 +108,6 @@ describe("loadSandboxOptions", () => {
             fs.writeFileSync(
                 path.join(directory, name),
                 `{
-                    // Sandbox network policy.
                     "network": "allow",
                     "readonlyPaths": ["readonly"],
                 }`,

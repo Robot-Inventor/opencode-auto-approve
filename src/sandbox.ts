@@ -171,7 +171,6 @@ const createMxcRuntime = (workspaceInput: string, options: SandboxOptions, confi
     const mxcExecutable = path.join(runtimeDirectory, platform.sandbox.executableName);
     const pathPolicy = ((): SandboxPathPolicy => {
         try {
-            // The sandbox can write to the workspace, so run a private copy outside it.
             platform.sandbox.installExecutable(platform.sandbox.resolveExecutable(), mxcExecutable);
             platform.sandbox.probe(mxcExecutable, options.network);
             fs.mkdirSync(configDirectory, { recursive: true });

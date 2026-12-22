@@ -130,11 +130,6 @@ const readDirectoryEntries = (directory: string): fs.Dirent[] => {
 
 const hasMultipleHardLinks = (stats: fs.Stats): boolean => stats.isFile() && stats.nlink > SINGLE_HARD_LINK;
 
-// The sandbox enforces protections per path, so a hard link alias is outside their reach.
-// Reporting the protected files that carry an extra link lets the shell launch refuse to
-// run and the file guard deny access. Git-managed object stores are excluded from the
-// walk: git clone --local hard-links objects between repositories, and LFS/annex stores
-// can hold tens of thousands of files that must not be re-stat'ed on every shell launch.
 const collectMultiLinkPaths = (paths: readonly string[]): string[] => {
     const multiLinkPaths: string[] = [];
 
@@ -186,10 +181,6 @@ const collectMultiLinkPaths = (paths: readonly string[]): string[] => {
     return multiLinkPaths;
 };
 
-// Walking a workspace that contains the home directory (the home itself, an ancestor such
-// as "C:\Users", or a volume root) can traverse hundreds of thousands of files
-// synchronously and stall the server's event loop, so the scan is skipped there. Such
-// workspaces rely on the static home protections and the per-request name checks instead.
 const isBroadWorkspace = (workspace: string): boolean => {
     const { homeDirectory } = platform.paths;
     let realHomeDirectory = path.resolve(homeDirectory);
@@ -271,8 +262,6 @@ const scanWorkspaceRestrictions = (workspaceInput: string): WorkspaceRestriction
     return restrictions;
 };
 
-// Credential paths are checked including their directories; home config directories that
-// hold session histories are excluded to keep this cheap on every shell launch.
 const findHardLinkedHomeCredentialPaths = (): string[] => collectMultiLinkPaths([...HOME_BLOCKED_PATHS]);
 
 export {
