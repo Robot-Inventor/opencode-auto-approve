@@ -138,7 +138,7 @@ const createCommandResult = (input: {
             try {
                 writer.close();
             } catch {
-                // The file handle may already be unusable after a write error.
+                // The handle may already be closed after a write error.
             }
 
             if (killChild) {

@@ -41,7 +41,7 @@ const removeCommandOutput = (outputPath: string): void => {
     try {
         fs.rmSync(outputPath, { force: true });
     } catch {
-        // Removal is best effort because a running process may still hold the file.
+        // The file may still be held open by a running process.
     }
 };
 
@@ -53,7 +53,7 @@ const ensureDirectory = (directory: string): void => {
     try {
         fs.chmodSync(directory, DIRECTORY_MODE);
     } catch {
-        // Directory permissions are best effort when the filesystem does not support them.
+        // Some filesystems do not support permissions.
     }
 };
 
@@ -103,7 +103,7 @@ const removeStaleFile = (file: string, cutoffMs: number): void => {
             removeCommandOutput(file);
         }
     } catch {
-        // Ignore files that disappear or cannot be inspected.
+        // Files may disappear between listing and inspection.
     }
 };
 
