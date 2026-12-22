@@ -6,10 +6,11 @@ import {
     isPathWriteProtected,
     resolveRealPath
 } from "./path-policy";
-import { isAlwaysBlockedPath, isProtectedConfigPath } from "./sensitive-paths";
+import { hasMultipleHardLinks, isAlwaysBlockedPath, isProtectedConfigPath } from "./sensitive-paths";
 import type { Context } from "@opencode/plugin/promise/plugin";
 import type { PermissionEvaluation } from "@opencode/plugin/promise/permission";
 import type { SandboxOptions } from "./options";
+import fs from "node:fs";
 import path from "node:path";
 
 type ResourceAction = "edit" | "external_directory" | "read";
@@ -25,6 +26,7 @@ interface ResourceCheck {
 interface Denial {
     action: ResourceAction;
     hard: boolean;
+    message?: string;
     target: string;
 }
 
@@ -79,6 +81,15 @@ const denialReason = (action: ResourceAction, target: string): string => {
 const deniedMessage = (action: ResourceAction, target: string): string =>
     `Blocked by sandbox: ${denialReason(action, target)}`;
 
+const multiLinkDeniedMessage = (target: string): string =>
+    `Blocked by sandbox: ${target} can be reached through additional hard links that path-based rules cannot cover.`;
+
+const isMultiLinkFile = (target: string): boolean => {
+    const stats = fs.statSync(target, { throwIfNoEntry: false });
+
+    return typeof stats !== "undefined" && hasMultipleHardLinks(stats);
+};
+
 const approvalMessage = (action: ResourceAction, target: string): string =>
     `Sandbox approval required: ${denialReason(action, target)}`;
 
@@ -87,6 +98,13 @@ const isEnvironmentPrefixed = (value: string): boolean => ENVIRONMENT_PREFIX.tes
 const createDenial = (action: ResourceAction, hard: boolean, target: string): Denial => ({
     action,
     hard,
+    target
+});
+
+const multiLinkDenial = (action: ResourceAction, target: string): Denial => ({
+    action,
+    hard: true,
+    message: multiLinkDeniedMessage(target),
     target
 });
 
@@ -139,6 +157,8 @@ const deniedFileResource = (check: ResourceCheck): Denial | null => {
 
     if (matchesBlockedPath(target)) return createDenial(action, true, target.resolved);
     if (matchesProtectedConfigWrite(access, target)) return createDenial(action, true, target.resolved);
+
+    if (isMultiLinkFile(target.resolved)) return multiLinkDenial(action, target.resolved);
 
     if (isPathAllowed(policy, target.resolved, access)) return null;
 
@@ -197,7 +217,7 @@ const applyDecision = (event: PermissionEvaluation, context: DecisionContext): v
 
         if (effect === "deny") {
             event.effect = "deny";
-            event.message = deniedMessage(denial.action, denial.target);
+            event.message = denial.message ?? deniedMessage(denial.action, denial.target);
 
             return;
         }

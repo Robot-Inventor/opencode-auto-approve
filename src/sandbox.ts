@@ -14,6 +14,7 @@ import { platform } from "./platform";
 import { randomUUID } from "node:crypto";
 
 const NO_TIMEOUT_MS = 0;
+const NO_HARD_LINKED_PATHS = 0;
 
 interface ShellCreateEvent {
     command: string;
@@ -54,8 +55,18 @@ interface JobConfigInput {
     policies: SandboxPolicies;
 }
 
-const createCurrentPolicies = (context: PrepareContext): SandboxPolicies =>
-    createPolicies(refreshSandboxPathPolicy(context.pathPolicy, context.workspace), context.options);
+const createCurrentPolicies = (context: PrepareContext): SandboxPolicies => {
+    const refreshed = refreshSandboxPathPolicy(context.pathPolicy, context.workspace);
+
+    if (refreshed.hardLinkedPaths.length !== NO_HARD_LINKED_PATHS) {
+        throw new Error(
+            `Blocked by sandbox: ${refreshed.hardLinkedPaths.join(", ")} can be reached through additional hard links ` +
+                "that path-based rules cannot cover. Remove the extra hard links or replace the files with independent copies."
+        );
+    }
+
+    return createPolicies(refreshed, context.options);
+};
 
 const createSearchPolicies = (context: PrepareContext): SandboxPolicies =>
     createPolicies(createSearchPathPolicy(context.pathPolicy, context.runtimeDirectory), context.options);

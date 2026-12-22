@@ -1,6 +1,7 @@
 import {
     credentialDeniedHomePaths,
     credentialReadonlyHomePaths,
+    findHardLinkedHomeCredentialPaths,
     isAlwaysBlockedPath,
     isProtectedConfigPath,
     protectedHomeDirectories,
@@ -15,6 +16,7 @@ import { platform } from "./platform";
 
 interface SandboxPathPolicy {
     deniedPaths: string[];
+    hardLinkedPaths: string[];
     readonlyPaths: string[];
     readwritePaths: string[];
     writeProtectedPaths: string[];
@@ -108,6 +110,10 @@ const createSandboxPathPolicy = (
 
     return {
         deniedPaths,
+        hardLinkedPaths: uniquePaths([
+            ...workspaceRestrictions.hardLinkedPaths,
+            ...findHardLinkedHomeCredentialPaths()
+        ]),
         readonlyPaths: readonlyPaths.filter((value) => !writableKeys.has(toKey(value))),
         readwritePaths,
         writeProtectedPaths
@@ -137,6 +143,7 @@ const refreshSandboxPathPolicy = (policy: SandboxPathPolicy, workspaceInput: str
 
     return {
         deniedPaths: appendMissingPaths(policy.deniedPaths, restrictions.deniedPaths),
+        hardLinkedPaths: uniquePaths([...restrictions.hardLinkedPaths, ...findHardLinkedHomeCredentialPaths()]),
         readonlyPaths: appendMissingPaths(policy.readonlyPaths, [
             ...restrictions.readonlyPaths,
             ...restrictions.protectedPaths

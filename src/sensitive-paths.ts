@@ -24,11 +24,17 @@ const ENV_EXAMPLE_NAME = ".env.example";
 const PEM_SUFFIX = ".pem";
 const P12_SUFFIX = ".p12";
 const GIT_DIRECTORY_NAME = ".git";
+const GIT_OBJECTS_DIRECTORY_NAME = "objects";
+const GIT_MODULES_DIRECTORY_NAME = "modules";
+const GIT_LFS_DIRECTORY_NAME = "lfs";
+const GIT_ANNEX_DIRECTORY_NAME = "annex";
 const NODE_MODULES_DIRECTORY_NAME = "node_modules";
 const IGNORED_SCAN_DIRECTORY_NAMES = new Set([GIT_DIRECTORY_NAME, NODE_MODULES_DIRECTORY_NAME]);
+const SINGLE_HARD_LINK = 1;
 
 interface WorkspaceRestrictions {
     deniedPaths: string[];
+    hardLinkedPaths: string[];
     protectedPaths: string[];
     readonlyPaths: string[];
 }
@@ -122,6 +128,64 @@ const readDirectoryEntries = (directory: string): fs.Dirent[] => {
     }
 };
 
+const hasMultipleHardLinks = (stats: fs.Stats): boolean => stats.isFile() && stats.nlink > SINGLE_HARD_LINK;
+
+// The sandbox enforces protections per path, so a hard link alias is outside their reach.
+// Reporting the protected files that carry an extra link lets the shell launch refuse to
+// run and the file guard deny access. Git-managed object stores are excluded from the
+// walk: git clone --local hard-links objects between repositories, and LFS/annex stores
+// can hold tens of thousands of files that must not be re-stat'ed on every shell launch.
+const collectMultiLinkPaths = (paths: readonly string[]): string[] => {
+    const multiLinkPaths: string[] = [];
+
+    const isGitStoreDirectory = (name: string, inGitDirectory: boolean): boolean =>
+        inGitDirectory &&
+        (name === GIT_OBJECTS_DIRECTORY_NAME ||
+            name === GIT_MODULES_DIRECTORY_NAME ||
+            name === GIT_LFS_DIRECTORY_NAME ||
+            name === GIT_ANNEX_DIRECTORY_NAME);
+
+    const statEntry = (value: string): fs.Stats | null => {
+        try {
+            const stats = fs.statSync(value, { throwIfNoEntry: false });
+
+            return typeof stats === "undefined" ? null : stats;
+        } catch {
+            return null;
+        }
+    };
+
+    const visit = (directory: string, inGitDirectory: boolean): void => {
+        for (const entry of readDirectoryEntries(directory)) {
+            const fullPath = path.join(directory, entry.name);
+
+            if (entry.isDirectory() && !isGitStoreDirectory(entry.name, inGitDirectory)) {
+                visit(fullPath, inGitDirectory || entry.name === GIT_DIRECTORY_NAME);
+            } else if (!entry.isDirectory()) {
+                const stats = statEntry(fullPath);
+
+                if (stats !== null && hasMultipleHardLinks(stats)) {
+                    multiLinkPaths.push(fullPath);
+                }
+            }
+        }
+    };
+
+    for (const value of paths) {
+        const stats = statEntry(value);
+
+        if (stats !== null) {
+            if (stats.isDirectory()) {
+                visit(value, path.basename(value) === GIT_DIRECTORY_NAME);
+            } else if (hasMultipleHardLinks(stats)) {
+                multiLinkPaths.push(value);
+            }
+        }
+    }
+
+    return multiLinkPaths;
+};
+
 // Walking a workspace that contains the home directory (the home itself, an ancestor such
 // as "C:\Users", or a volume root) can traverse hundreds of thousands of files
 // synchronously and stall the server's event loop, so the scan is skipped there. Such
@@ -149,6 +213,7 @@ const scanWorkspaceRestrictions = (workspaceInput: string): WorkspaceRestriction
     if (isBroadWorkspace(workspace)) {
         return {
             deniedPaths: [],
+            hardLinkedPaths: [],
             protectedPaths: [],
             readonlyPaths: []
         };
@@ -156,6 +221,7 @@ const scanWorkspaceRestrictions = (workspaceInput: string): WorkspaceRestriction
 
     const restrictions: WorkspaceRestrictions = {
         deniedPaths: [],
+        hardLinkedPaths: [],
         protectedPaths: [],
         readonlyPaths: []
     };
@@ -196,13 +262,24 @@ const scanWorkspaceRestrictions = (workspaceInput: string): WorkspaceRestriction
     };
 
     visit(workspace);
+    restrictions.hardLinkedPaths = collectMultiLinkPaths([
+        ...restrictions.deniedPaths,
+        ...restrictions.protectedPaths,
+        ...restrictions.readonlyPaths
+    ]);
 
     return restrictions;
 };
 
+// Credential paths are checked including their directories; home config directories that
+// hold session histories are excluded to keep this cheap on every shell launch.
+const findHardLinkedHomeCredentialPaths = (): string[] => collectMultiLinkPaths([...HOME_BLOCKED_PATHS]);
+
 export {
     credentialDeniedHomePaths,
     credentialReadonlyHomePaths,
+    findHardLinkedHomeCredentialPaths,
+    hasMultipleHardLinks,
     isAlwaysBlockedPath,
     isAlwaysBlockedPathPair,
     isProtectedConfigPath,
