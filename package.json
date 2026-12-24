@@ -52,7 +52,7 @@
     "@ark/aot": "^3.0.11",
     "@changesets/changelog-github": "^2.0.1",
     "@changesets/cli": "^3.2.0",
-    "@opencode/plugin": "^2.6.6",
+    "@opencode/plugin": "^2.6.7",
     "@robot-inventor/oxlint-config": "^2.2.2",
     "@robot-inventor/tsconfig-base": "^7.2.0",
     "@types/bun": "^1.5.0",
