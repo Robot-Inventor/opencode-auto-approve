@@ -17,7 +17,35 @@ const PEM_SUFFIX = ".pem";
 const P12_SUFFIX = ".p12";
 const GIT_DIRECTORY_NAME = ".git";
 const GIT_STORE_DIRECTORY_NAMES = new Set("objects,modules,lfs,annex".split(","));
-const IGNORED_SCAN_DIRECTORY_NAMES = new Set(".git,node_modules".split(","));
+const IGNORED_SCAN_DIRECTORY_NAMES = new Set([
+    ".git",
+    "node_modules",
+    ".venv",
+    "venv",
+    ".tox",
+    ".nox",
+    "__pycache__",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    "bin",
+    "target",
+    "build",
+    "dist",
+    "out",
+    "obj",
+    "vendor",
+    "deps",
+    "_build",
+    ".build",
+    ".dart_tool",
+    ".gradle",
+    "pods",
+    "bower_components",
+    "deriveddata",
+    ".terraform"
+]);
+
 const SINGLE_HARD_LINK = 1;
 
 interface WorkspaceRestrictions {
@@ -150,10 +178,14 @@ const scanWorkspaceRestrictions = (workspaceInput: string): WorkspaceRestriction
     return restrictions;
 };
 
+const hardLinkCoverageMessage = (paths: readonly string[]): string =>
+    `Blocked by sandbox: ${paths.join(", ")} can be reached through additional hard links that path-based rules cannot cover.`;
+
 const findHardLinkedHomeCredentialPaths = (): string[] => collectMultiLinkPaths([...HOME_BLOCKED_PATHS]);
 
 export {
     findHardLinkedHomeCredentialPaths,
+    hardLinkCoverageMessage,
     hasMultipleHardLinks,
     isAlwaysBlockedPath,
     isProtectedConfigPath,

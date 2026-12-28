@@ -2,6 +2,7 @@ import {
     type SandboxPathPolicy,
     createSandboxPathPolicy,
     isPathAllowed,
+    refreshSandboxPathPolicy,
     resolveRealPath,
     resolveRequestedPath
 } from "./path-policy";
@@ -14,6 +15,8 @@ import path from "node:path";
 const normalized = (value: string): string => value.replaceAll("\\", "/").toLowerCase();
 
 const symlinkTest = canCreateDirectoryLink ? test : test.skip;
+const windowsOnly = process.platform === "win32" ? test : test.skip;
+const linuxOnly = process.platform === "linux" ? test : test.skip;
 
 describe("createSandboxPathPolicy", () => {
     test("builds the same path scopes as the MXC configuration", () => {
@@ -110,13 +113,66 @@ describe("createSandboxPathPolicy", () => {
     });
 });
 
+describe("refreshSandboxPathPolicy hard links", () => {
+    const createLinkedWorkspace = (): { alias: string; gitConfig: string; root: string; workspace: string } => {
+        const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "refresh-hardlink-test-")));
+        const workspace = path.join(root, "workspace");
+        const gitConfig = path.join(workspace, ".git", "config");
+        const alias = path.join(workspace, "config-alias.txt");
+
+        fs.mkdirSync(path.join(workspace, ".git"), { recursive: true });
+        fs.writeFileSync(gitConfig, "[core]", "utf8");
+        fs.linkSync(gitConfig, alias);
+
+        return {
+            alias,
+            gitConfig,
+            root,
+            workspace
+        };
+    };
+
+    const basePolicy = (workspace: string): SandboxPathPolicy => ({
+        deniedPaths: [],
+        readonlyPaths: [],
+        readwritePaths: [workspace],
+        unresolvedHardLinks: [],
+        writeProtectedPaths: []
+    });
+
+    windowsOnly("denies writable hard-link aliases instead of flagging the file", () => {
+        const { alias, root, workspace } = createLinkedWorkspace();
+
+        try {
+            const refreshed = refreshSandboxPathPolicy(basePolicy(workspace), workspace);
+
+            expect(refreshed.unresolvedHardLinks).toEqual([]);
+            expect(refreshed.deniedPaths.map(normalized)).toContain(normalized(alias));
+        } finally {
+            fs.rmSync(root, { force: true, recursive: true });
+        }
+    });
+
+    linuxOnly("reports hard links it cannot enumerate", () => {
+        const { gitConfig, root, workspace } = createLinkedWorkspace();
+
+        try {
+            const refreshed = refreshSandboxPathPolicy(basePolicy(workspace), workspace);
+
+            expect(refreshed.unresolvedHardLinks).toContain(gitConfig);
+        } finally {
+            fs.rmSync(root, { force: true, recursive: true });
+        }
+    });
+});
+
 describe("isPathAllowed", () => {
     const root = path.resolve(os.tmpdir(), "sandbox-policy-sample");
     const policy: SandboxPathPolicy = {
         deniedPaths: [path.join(root, "readwrite", "denied")],
-        hardLinkedPaths: [],
         readonlyPaths: [path.join(root, "readonly"), path.join(root, "readwrite", "readonly-child")],
         readwritePaths: [path.join(root, "readwrite")],
+        unresolvedHardLinks: [],
         writeProtectedPaths: []
     };
 

@@ -1,5 +1,6 @@
 import type { PathPlatform } from "./types";
 import fs from "node:fs";
+import { listHardLinks } from "./hard-links";
 import os from "node:os";
 import path from "node:path";
 import { readDirectoryEntries } from "../fs-utils";
@@ -181,6 +182,7 @@ const linuxPaths: PathPlatform = {
     credentialReadonlyHomePaths: (): readonly string[] => linuxCredentialReadonlyHomePaths,
     expandHome,
     homeDirectory: HOME_DIRECTORY,
+    listHardLinks: (): null => null,
     normalizeRequestedPath: (value): string => value,
     normalizeSearchPath: (value): string => value.replace(/^(?:\.\/)+/u, ""),
     pathKey: linuxPathKey,
@@ -257,6 +259,7 @@ const windowsPaths: PathPlatform = {
     credentialReadonlyHomePaths: (): readonly string[] => windowsCredentialReadonlyHomePaths,
     expandHome: (value): string | null => expandHome(value, true),
     homeDirectory: HOME_DIRECTORY,
+    listHardLinks,
     normalizeRequestedPath: windowsNormalizeRequestedPath,
     normalizeSearchPath: (value): string =>
         value
