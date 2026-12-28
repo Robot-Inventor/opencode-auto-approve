@@ -39,6 +39,8 @@ interface PathPlatform {
     credentialReadonlyHomePaths(): readonly string[];
     protectedHomeDirectories(): readonly string[];
     readOnlySystemPaths(): string[];
+    /** Returns every path that refers to the same file, or null when the platform cannot enumerate hard links. */
+    listHardLinks(file: string): readonly string[] | null;
 }
 
 interface Platform {

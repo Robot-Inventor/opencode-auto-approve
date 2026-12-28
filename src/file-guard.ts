@@ -6,7 +6,12 @@ import {
     isPathWriteProtected,
     resolveRealPath
 } from "./path-policy";
-import { hasMultipleHardLinks, isAlwaysBlockedPath, isProtectedConfigPath } from "./sensitive-paths";
+import {
+    hardLinkCoverageMessage,
+    hasMultipleHardLinks,
+    isAlwaysBlockedPath,
+    isProtectedConfigPath
+} from "./sensitive-paths";
 import type { Context } from "@opencode/plugin/promise/plugin";
 import type { PermissionEvaluation } from "@opencode/plugin/promise/permission";
 import type { SandboxOptions } from "./options";
@@ -105,7 +110,7 @@ const deniedFileResource = (action: ResourceAction, resource: string, context: D
         return {
             action,
             hard: true,
-            message: `Blocked by sandbox: ${resolved} can be reached through additional hard links that path-based rules cannot cover.`,
+            message: hardLinkCoverageMessage([resolved]),
             target: resolved
         };
     }

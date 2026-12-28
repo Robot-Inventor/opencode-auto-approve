@@ -13,9 +13,10 @@ import { platform } from "./platform";
 
 interface SandboxPathPolicy {
     deniedPaths: string[];
-    hardLinkedPaths: string[];
     readonlyPaths: string[];
     readwritePaths: string[];
+    /** Flagged files whose extra hard links could not be enumerated and verified. */
+    unresolvedHardLinks: string[];
     writeProtectedPaths: string[];
 }
 
@@ -105,12 +106,9 @@ const createSandboxPathPolicy = (
 
     return {
         deniedPaths,
-        hardLinkedPaths: uniquePaths([
-            ...workspaceRestrictions.hardLinkedPaths,
-            ...findHardLinkedHomeCredentialPaths()
-        ]),
         readonlyPaths: readonlyPaths.filter((value) => !writableKeys.has(toKey(value))),
         readwritePaths,
+        unresolvedHardLinks: [],
         writeProtectedPaths
     };
 };
@@ -132,20 +130,10 @@ const appendMissingPaths = (basePaths: readonly string[], additions: readonly st
     return result;
 };
 
-const refreshSandboxPathPolicy = (policy: SandboxPathPolicy, workspaceInput: string): SandboxPathPolicy => {
-    const restrictions = scanWorkspaceRestrictions(resolveRealPath(path.resolve(workspaceInput)));
-
-    return {
-        deniedPaths: appendMissingPaths(policy.deniedPaths, restrictions.deniedPaths),
-        hardLinkedPaths: uniquePaths([...restrictions.hardLinkedPaths, ...findHardLinkedHomeCredentialPaths()]),
-        readonlyPaths: appendMissingPaths(policy.readonlyPaths, [
-            ...restrictions.readonlyPaths,
-            ...restrictions.protectedPaths
-        ]),
-        readwritePaths: policy.readwritePaths,
-        writeProtectedPaths: policy.writeProtectedPaths
-    };
-};
+interface HardLinkResolution {
+    aliasDenials: string[];
+    unresolvedPaths: string[];
+}
 
 const createSearchPathPolicy = (policy: SandboxPathPolicy, runtimeDirectory: string): SandboxPathPolicy => ({
     ...policy,
@@ -170,6 +158,56 @@ const isPathAllowed = (policy: SandboxPathPolicy, target: string, access: PathAc
         .sort((left, right) => path.resolve(right[0]).length - path.resolve(left[0]).length);
 
     return typeof best !== "undefined" && (access === "read" || best[1]);
+};
+
+// Hard links to a flagged file are safe when the sandbox cannot write through them. Writable links that path rules do
+// not cover are denied explicitly, closing the bypass without refusing the command. Files whose links cannot be
+// enumerated stay unresolved so the shell tool can refuse them.
+const resolveHardLinkedPaths = (policy: SandboxPathPolicy, files: readonly string[]): HardLinkResolution => {
+    const aliasDenials = new Set<string>();
+    const unresolvedPaths: string[] = [];
+
+    for (const file of files) {
+        const aliases = platform.paths.listHardLinks(file);
+
+        if (aliases === null) {
+            unresolvedPaths.push(file);
+        } else {
+            for (const alias of aliases) {
+                if (isPathAllowed(policy, alias, "write")) {
+                    aliasDenials.add(alias);
+                }
+            }
+        }
+    }
+
+    return {
+        aliasDenials: [...aliasDenials],
+        unresolvedPaths
+    };
+};
+
+const refreshSandboxPathPolicy = (policy: SandboxPathPolicy, workspaceInput: string): SandboxPathPolicy => {
+    const restrictions = scanWorkspaceRestrictions(resolveRealPath(path.resolve(workspaceInput)));
+    const readonlyPaths = appendMissingPaths(policy.readonlyPaths, [
+        ...restrictions.readonlyPaths,
+        ...restrictions.protectedPaths
+    ]);
+
+    const deniedPaths = appendMissingPaths(policy.deniedPaths, restrictions.deniedPaths);
+    const hardLinkedFiles = uniquePaths([...restrictions.hardLinkedPaths, ...findHardLinkedHomeCredentialPaths()]);
+    const { aliasDenials, unresolvedPaths } = resolveHardLinkedPaths(
+        { ...policy, deniedPaths, readonlyPaths },
+        hardLinkedFiles
+    );
+
+    return {
+        deniedPaths: appendMissingPaths(deniedPaths, aliasDenials),
+        readonlyPaths,
+        readwritePaths: policy.readwritePaths,
+        unresolvedHardLinks: unresolvedPaths,
+        writeProtectedPaths: policy.writeProtectedPaths
+    };
 };
 
 export {

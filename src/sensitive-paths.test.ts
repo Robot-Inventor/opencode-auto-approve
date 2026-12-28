@@ -117,6 +117,48 @@ describe("scanWorkspaceRestrictions", () => {
         expect(restrictions.deniedPaths).toContain(path.join(project, "secrets"));
         expect(restrictions.readonlyPaths).toContain(path.join(project, ".env"));
     });
+
+    test("skips dependency and build output directories", async () => {
+        const home = createTemporaryHome();
+        const { scanWorkspaceRestrictions } = await loadScannerWithHomeDirectory(home);
+        const workspace = createTemporaryWorkspace();
+
+        for (const directory of [
+            ".venv",
+            "venv",
+            ".tox",
+            ".nox",
+            "__pycache__",
+            ".mypy_cache",
+            ".pytest_cache",
+            ".ruff_cache",
+            "bin",
+            "target",
+            "build",
+            "dist",
+            "out",
+            "obj",
+            "vendor",
+            "deps",
+            "_build",
+            ".build",
+            ".dart_tool",
+            ".gradle",
+            "Pods",
+            "bower_components",
+            "DerivedData",
+            ".terraform"
+        ]) {
+            const packageDirectory = path.join(workspace, directory, "certifi");
+
+            fs.mkdirSync(packageDirectory, { recursive: true });
+            fs.writeFileSync(path.join(packageDirectory, "cacert.pem"), "CA BUNDLE", "utf8");
+        }
+
+        const restrictions = scanWorkspaceRestrictions(workspace);
+
+        expect(restrictions.deniedPaths.filter((value) => value.endsWith(".pem"))).toEqual([]);
+    });
 });
 
 describe("scanWorkspaceRestrictions hard links", () => {

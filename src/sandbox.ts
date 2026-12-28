@@ -36,6 +36,8 @@ interface MxcRuntime {
     dispose(): void;
     readonly pathPolicy: SandboxPathPolicy;
     prepare(event: ShellCreateEvent): void;
+    /** Re-scans the workspace so path rules cover files created since the last command. */
+    refresh(): SandboxPathPolicy;
     run(input: SandboxCommandInput): Promise<HostProcessResult>;
 }
 
@@ -43,6 +45,7 @@ interface PrepareContext {
     options: SandboxOptions;
     pathPolicy: SandboxPathPolicy;
     runtimeDirectory: string;
+    takeRefresh(): SandboxPathPolicy;
     workspace: string;
     mxcExecutable: string;
 }
@@ -126,14 +129,7 @@ const createPrepare =
             const cwd = path.resolve(context.workspace, event.cwd);
             const commandShell = platform.shell.resolveSandboxShell(event.shell);
             const commandLine = platform.shell.buildProcessCommandLine(commandShell, event.command);
-            const refreshed = refreshSandboxPathPolicy(context.pathPolicy, context.workspace);
-
-            if (refreshed.hardLinkedPaths.length) {
-                throw new Error(
-                    `Blocked by sandbox: ${refreshed.hardLinkedPaths.join(", ")} can be reached through additional hard links ` +
-                        "that path-based rules cannot cover. Remove the extra hard links or replace the files with independent copies."
-                );
-            }
+            const refreshed = context.takeRefresh();
 
             writeJobConfig(configPath, {
                 commandLine,
@@ -176,11 +172,23 @@ const createMxcRuntime = (workspaceInput: string, options: SandboxOptions, confi
         }
     })();
 
+    // The hard-link guard refreshes before each command; prepare reuses that scan so one command triggers one scan.
+    let pendingRefresh: SandboxPathPolicy | null = null;
+
+    const takeRefresh = (): SandboxPathPolicy => {
+        const refreshed = pendingRefresh ?? refreshSandboxPathPolicy(pathPolicy, workspace);
+
+        pendingRefresh = null;
+
+        return refreshed;
+    };
+
     const context: PrepareContext = {
         mxcExecutable,
         options,
         pathPolicy,
         runtimeDirectory,
+        takeRefresh,
         workspace
     };
 
@@ -199,6 +207,13 @@ const createMxcRuntime = (workspaceInput: string, options: SandboxOptions, confi
         dispose,
         pathPolicy,
         prepare,
+        refresh: (): SandboxPathPolicy => {
+            const refreshed = refreshSandboxPathPolicy(pathPolicy, workspace);
+
+            pendingRefresh = refreshed;
+
+            return refreshed;
+        },
         run
     };
 };

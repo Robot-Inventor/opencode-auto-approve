@@ -30,9 +30,9 @@ describe("createPolicies", () => {
             const policies = createPolicies(
                 {
                     deniedPaths: [allowedMissingLeaf, missingParent, existingDirectory],
-                    hardLinkedPaths: [],
                     readonlyPaths: [],
                     readwritePaths: [],
+                    unresolvedHardLinks: [],
                     writeProtectedPaths: []
                 },
                 createOptions()
@@ -57,9 +57,9 @@ describe("createPolicies", () => {
             const policies = createPolicies(
                 {
                     deniedPaths: [missingPath, existingDirectory],
-                    hardLinkedPaths: [],
                     readonlyPaths: [missingPath, existingReadonly],
                     readwritePaths: [missingPath, existingDirectory],
+                    unresolvedHardLinks: [],
                     writeProtectedPaths: []
                 },
                 createOptions()

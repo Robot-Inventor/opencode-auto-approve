@@ -5,6 +5,7 @@ import { createMxcRuntime } from "./sandbox";
 import { createReviewLog } from "./review-log";
 import { registerAutoApprove } from "./auto-approve";
 import { registerFileAccessGuard } from "./file-guard";
+import { registerHardLinkGuard } from "./hard-link-guard";
 import { registerSandboxedSearch } from "./sandboxed-search";
 import { registerUnsandboxedShell } from "./unsandboxed";
 
@@ -51,6 +52,8 @@ export default Plugin.define({
             );
 
             registrations.push(await registerFileAccessGuard(ctx, runtime.pathPolicy, options.onUnpermittedPath));
+
+            registrations.push(await registerHardLinkGuard(ctx, runtime));
 
             registrations.push(
                 await registerUnsandboxedShell(ctx, () => observedShell ?? platform.shell.resolveHostShell(), reviewLog)
