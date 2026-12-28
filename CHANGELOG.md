@@ -1,5 +1,11 @@
 # opencode-auto-approve
 
+## 0.8.5
+
+### Patch Changes
+
+- [#84](https://github.com/Robot-Inventor/opencode-auto-approve/pull/84) [`d23d4d2`](https://github.com/Robot-Inventor/opencode-auto-approve/commit/d23d4d2c439daee1204049b82c4976a74b89e0e4) Thanks [@Robot-Inventor](https://github.com/Robot-Inventor)! - fix: verify hard-link targets instead of refusing every shell command
+
 ## 0.8.4
 
 ### Patch Changes
